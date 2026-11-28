@@ -454,7 +454,7 @@ export default function Viewport({
 
   // Presets before model loading: loadFiles routes preset extensions to loadPresetFile, so the reader has to
   //  exist first. (The file side of the printer card; also reached by drop and the `files` prop.)
-  const { exportPrinterPreset, loadPresetFile, openPresetPicker } = makePresetActions({
+  const { exportPrinterPreset, exportProcessPreset, loadPresetFile, openPresetPicker } = makePresetActions({
     ...wiring, onExport, settingsRef: settingsForPresetRef, fileInputRef: presetInputRef,
   })
 
@@ -865,7 +865,7 @@ export default function Viewport({
               {/* (3) Process (settings panel) — ProcessCard.jsx holds the per-plate scope toggle/projection. */}
               {showPanel('processCard') && (
                 <Panel panels={panels} name="processCard">
-                <ProcessCard processPanel={processPanel} settings={settings} setSettings={setSettings} {...scopeProps} />
+                <ProcessCard processPanel={processPanel} settings={settings} setSettings={setSettings} {...scopeProps} onExportPreset={exportProcessPreset} />
                 </Panel>
 )}
             </div>
