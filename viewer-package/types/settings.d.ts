@@ -46,10 +46,14 @@ export const kernelSettingKeys: readonly string[]
 
 /**
  * The keys of `settings` that deriveKernelParams does NOT read — they are accepted and silently have no
- * effect on an FFF slice. Scope is the FFF derivation only: a key listed here can still be meaningful to
- * the SLA derivation, the viewer, or project metadata. Sorted.
+ * effect on an FFF slice. Also listed: `sparse_infill_pattern` when its value is not in KERNEL_PATTERNS,
+ * since such a pattern slices as rectilinear. Scope is the FFF derivation only: a key listed here can still
+ * be meaningful to the SLA derivation, the viewer, or project metadata. Sorted.
  */
 export function ignoredKernelSettings(settings: SlicerSettings | null | undefined): string[]
+
+/** The `sparse_infill_pattern` values the kernel implements. Any other value slices as rectilinear. */
+export const KERNEL_PATTERNS: string[]
 
 /** Which slicing technology the settings map's printer profile declares. Defaults to FFF. */
 export function printerTechnology(settings: SlicerSettings | null | undefined): 'FFF' | 'SLA'
