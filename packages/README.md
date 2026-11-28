@@ -100,8 +100,11 @@ A runnable version of the above ships with the package: `node node_modules/three
 `result.error` is set instead of a result when a slice fails or is cancelled — check it before reading `gcode`.
 
 `result.warnings` is the other half of that: a `string[]`, empty when nothing, naming what a **successful** slice
-got away with. Today the one entry is `'over_bed_model'` — the model sliced outside the printable area, which
-otherwise reports plausible time and material and no error (see [Before You Ship](#before-you-ship)). Every path
+got away with. `'over_bed_model'` — the model sliced outside the printable area, which otherwise reports
+plausible time and material and no error (see [Before You Ship](#before-you-ship)).
+`'sparse_infill_pattern_unsupported'` — the params named an infill pattern the kernel does not implement yet
+(`cubic`, `lightning`, `tri-hexagon`, …; the implemented ones are `KERNEL_PATTERNS` in `three-slicer/settings`),
+so the infill was sliced as rectilinear. Every path
 carries it: the direct handle, `createSlicerClient()`, and the raw worker's `done` reply.
 
 `result.throughput` says how fast it ran, measured around the call on the same three paths:
@@ -414,8 +417,8 @@ Values are written and read in upstream's own encoding — every value a string,
 options as arrays of strings — the same shape [3MF Projects](#3mf-projects) uses, since upstream writes both
 through the same serializer.
 
-The viewer adds the zip forms and a UI: the printer card's **Load** and **Save** read and write these files, and a
-save routes through [`onExport`](../viewer-package/VIEWER.md#taking-the-saves) like every other download.
+The viewer adds the zip forms and a UI: the printer card's **Load** and **Save** read and write these files, the
+process card's **Save** writes the process alone as a `process` `.json`, and a save routes through [`onExport`](../viewer-package/VIEWER.md#taking-the-saves) like every other download.
 
 ## Settings UI: Enable/Disable Rules
 
