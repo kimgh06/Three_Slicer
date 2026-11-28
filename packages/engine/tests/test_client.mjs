@@ -86,6 +86,14 @@ console.log('\n[result warnings: the slices that succeed while being wrong]')
   check('missing stats do not throw', sliceWarnings(undefined).length === 0)
   check('the array is always there on a result', withSliceWarnings({ stats: {} }).warnings?.length === 0)
   check('a failed slice gets no warnings array', !('warnings' in withSliceWarnings({ error: 'oom' })))
+  // Issue 80: a pattern the kernel lacks slices as rectilinear with no error, so the result has to say so.
+  check('an unimplemented infill pattern is named',
+    sliceWarnings({}, { sparse_infill_pattern: 'cubic' })[0] === 'sparse_infill_pattern_unsupported')
+  check('...from the JSON-string params form too',
+    sliceWarnings({}, '{"sparse_infill_pattern":"lightning"}')[0] === 'sparse_infill_pattern_unsupported')
+  check('an implemented pattern is not', sliceWarnings({}, { sparse_infill_pattern: 'gyroid' }).length === 0)
+  check('no pattern in the params is not', sliceWarnings({}, {}).length === 0)
+  check('unparseable params do not throw', sliceWarnings({}, '{').length === 0)
 
   // And the way through the worker: the worker attaches it to the result, so the client passes it along rather
   //  than re-deriving it — including on a streamed slice, where the result carries stats only.
