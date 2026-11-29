@@ -30,8 +30,10 @@ export function settingScalar(settings, key) {
   return v.find(entry => entry != null && entry !== '') ?? v[0]
 }
 
-// Stage 8: real ported Fill patterns (gyroid TPMS/honeycomb/3dhoneycomb/crosshatch/concentric) + the older approximations
-const KERNEL_PATTERNS = ['rectilinear', 'grid', 'triangles', 'zigzag', 'gyroid', 'gyroid_approx',
+// Stage 8: real ported Fill patterns (gyroid TPMS/honeycomb/3dhoneycomb/crosshatch/concentric) + the older approximations.
+//  Every other sparse_infill_pattern the schema offers (cubic, lightning, tri-hexagon, ...) slices as rectilinear;
+//  ignoredKernelSettings reports it and the settings panel labels it. Mirrored in engine/src/warnings.js.
+export const KERNEL_PATTERNS = ['rectilinear', 'grid', 'triangles', 'zigzag', 'gyroid', 'gyroid_approx',
   'honeycomb', '3dhoneycomb', 'crosshatch', 'concentric']
 const KERNEL_SEAMS = ['nearest', 'aligned', 'back', 'random']
 
@@ -858,8 +860,11 @@ export function applyPreset(settings, preset, keys) {
 import { KERNEL_SETTING_KEYS } from './kernel_setting_keys.js'
 export const kernelSettingKeys = Object.freeze([...KERNEL_SETTING_KEYS])
 const KERNEL_SETTING_KEY_SET = new Set(KERNEL_SETTING_KEYS)
+// A key the derivation reads whose VALUE it then replaces counts as ignored too: sparse_infill_pattern 'cubic'
+//  slices as rectilinear (issue 80), which is "no effect" from the caller's side.
 export function ignoredKernelSettings(settings) {
-  return Object.keys(settings ?? {}).filter(key => !KERNEL_SETTING_KEY_SET.has(key)).sort()
+  return Object.keys(settings ?? {}).filter(key => !KERNEL_SETTING_KEY_SET.has(key)
+    || (key === 'sparse_infill_pattern' && !KERNEL_PATTERNS.includes(settingScalar(settings, key)))).sort()
 }
 
 // ---- Preset files (the .json OrcaSlicer imports/exports) ----------------------------------------------------

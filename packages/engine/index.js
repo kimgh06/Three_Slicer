@@ -47,7 +47,7 @@ export async function createSlicer() {
       // `throughput` is measured HERE rather than derived from the kernel's phase timings, because the wall time a
       //  caller feels includes the STL crossing the WASM boundary and the layer sink running on this side.
       const started = performance.now()
-      try { return withSliceThroughput(withSliceWarnings(M.slice(u8(stl), p, onProgress || (() => {}))), performance.now() - started) }
+      try { return withSliceThroughput(withSliceWarnings(M.slice(u8(stl), p, onProgress || (() => {})), p), performance.now() - started) }
       finally { if (onLayer) M.clear_layer_sink() }
     },
     // SLA (resin) slice: no G-code — layers carry the mask segment stream, support_mesh/pad_mesh the preview

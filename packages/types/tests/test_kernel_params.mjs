@@ -72,6 +72,16 @@ check('organic, default and grid send no tree_style',
 check('an unconsumed key is reported', ignoredKernelSettings({ spaghetti_detector: true }).includes('spaghetti_detector'))
 check('null map reports nothing', ignoredKernelSettings(null).length === 0)
 
+console.log('\n[settings: infill patterns the kernel lacks (issue 80)]')
+const { KERNEL_PATTERNS } = await import('../../engine/src/settings.js')
+const { KERNEL_INFILL_PATTERNS } = await import('../../engine/src/warnings.js')
+// The engine's Node-safe copy feeds result.warnings, the settings one feeds the panel and ignoredKernelSettings.
+check('the engine warning list and the settings list agree',
+  JSON.stringify([...KERNEL_INFILL_PATTERNS].sort()) === JSON.stringify([...KERNEL_PATTERNS].sort()))
+check('cubic is reported ignored', ignoredKernelSettings({ sparse_infill_pattern: 'cubic' }).includes('sparse_infill_pattern'))
+check('...and derives to rectilinear', deriveKernelParams({ sparse_infill_pattern: 'cubic' }).sparse_infill_pattern === 'rectilinear')
+check('gyroid is not reported', !ignoredKernelSettings({ sparse_infill_pattern: 'gyroid' }).length)
+
 console.log('\n[settings: applyPreset clear-then-merge]')
 const abs = { chamber_temperature: [60], nozzle_temperature: [255] }
 const pla = { nozzle_temperature: [220] }

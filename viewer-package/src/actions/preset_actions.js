@@ -1,4 +1,4 @@
-// Load / save printer presets from the sidebar — the file side of the printer card.
+// Load / save presets from the sidebar — the file side of the printer card, plus the process card's Save.
 //
 // Save writes what upstream's importer accepts: a single flattened machine `.json`, or an `.orca_printer` bundle
 // when the settings map also names a process or filament preset. It names them from `printer_settings_id` /
@@ -65,6 +65,23 @@ export function makePresetActions(deps) {
     }
   }
 
+  /** Save the process settings on their own, as the process .json upstream's "Config files" dialog imports.
+   *  Issue 79: they used to leave only inside a printer bundle, and only when a named process preset was picked,
+   *  so edits made without one could not be saved at all. */
+  function exportProcessPreset() {
+    const settings = settingsRef.current ?? {}
+    const processName = nameOf(settings, 'print_settings_id', 'Custom process')
+    try {
+      const text = JSON.stringify(writePresetFile(sliceFor(settings, 'process'),
+        { type: 'process', name: processName }), null, 1)
+      download(text, `${processName}.json`, 'application/json', onExport)
+      setSliceNotice?.(`Saved "${processName}" as an OrcaSlicer process preset`)
+    } catch (error) {
+      log.error('[preset] process export failed', error)
+      setError?.('Could not save the process preset: ' + (error?.message ?? error))
+    }
+  }
+
   /** Apply one parsed preset onto the settings map, clearing that type's keys first. */
   const applyPreset = (preset) => setSettings?.(prev => {
     const next = { ...prev }
@@ -112,7 +129,7 @@ export function makePresetActions(deps) {
   /** Opens the picker the printer card's Load button uses. Kept here so the accept list stays with the reader. */
   const openPresetPicker = () => fileInputRef?.current?.click()
 
-  return { exportPrinterPreset, loadPresetFile, openPresetPicker }
+  return { exportPrinterPreset, exportProcessPreset, loadPresetFile, openPresetPicker }
 }
 
 /** File dialog filter — the same set upstream's "Config files" dialog offers. */

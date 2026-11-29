@@ -18,7 +18,7 @@ import { leanSchema, uiTreeKeys } from 'three-slicer-viewer/data'
 const CUSTOM_WIDGETS = {
   printable_area: BedShapeEditor,
 }
-import { settingRaw, printerTechnology } from 'three-slicer-viewer/settings'
+import { settingRaw, printerTechnology, KERNEL_PATTERNS } from 'three-slicer-viewer/settings'
 import { disabledKeys, makeCfg } from 'three-slicer-viewer/toggle'
 import { UNKNOWN_COLOR } from '../core/viewer_defaults.js'
 import { THEME_CSS } from '../core/theme.js'
@@ -63,6 +63,10 @@ function widgetFor(def) {
   if (def.type === 'coPoints' || def.type === 'coPoint') return 'points'
   return 'input'
 }
+// The schema offers every upstream infill pattern; the kernel slices the ones it lacks as rectilinear (issue 80).
+//  Saying so on the option is what stops a pick from looking like it took effect.
+const optionLabel = (optKey, value, label) => (optKey === 'sparse_infill_pattern' && !KERNEL_PATTERNS.includes(value)
+  ? `${label} (not supported yet: slices as rectilinear)` : label)
 function ModeBadge({ mode }) { return <span className={`badge mode-${mode ?? 'none'}`}>{mode ?? '—'}</span> }
 
 function EditableWidget({ def, optKey, settings, setSettings, disabled, customWidgets }) {
@@ -77,7 +81,7 @@ function EditableWidget({ def, optKey, settings, setSettings, disabled, customWi
   switch (kind) {
     case 'select':
       return (<select value={scalar ?? ''} onChange={e => set(e.target.value)} disabled={disabled}>
-        {def.enum_values.map((v, i) => <option key={v} value={v}>{def.enum_labels?.[i] ?? v}</option>)}
+        {def.enum_values.map((v, i) => <option key={v} value={v}>{optionLabel(optKey, v, def.enum_labels?.[i] ?? v)}</option>)}
       </select>)
     case 'checkbox':
       return <input type="checkbox" checked={Array.isArray(raw) ? !!raw[0] : !!raw} onChange={e => set(e.target.checked)} disabled={disabled} />
