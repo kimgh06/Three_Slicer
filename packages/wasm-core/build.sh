@@ -60,7 +60,7 @@ FILL_SRC="
   fill_bridge.cpp
   $AP/Fill/FillBase.cpp $AP/Fill/FillGyroid.cpp $AP/Fill/FillHoneycomb.cpp
   $AP/Fill/Fill3DHoneycomb.cpp $AP/Fill/FillCrossHatch.cpp $AP/Fill/FillConcentric.cpp
-  $AP/Fill/FillRectilinear.cpp
+  $AP/Fill/FillRectilinear.cpp $AP/Fill/FillAdaptive.cpp
   $AP/ShortestPath.cpp $AP/ExtrusionEntityCollection.cpp $AP/Circle.cpp $AP/Clipper2Utils.cpp
   $C2/src/clipper.engine.cpp $C2/src/clipper.offset.cpp $C2/src/clipper.rectclip.cpp
 "
