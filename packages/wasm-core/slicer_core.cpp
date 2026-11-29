@@ -69,6 +69,7 @@
 #include "slice_api.h"
 #include "cooling_bridge.h"
 #include "custom_gcode.h"
+#include "fill_bridge.h"
 #include "slice_ctx.h"
 #include "slice_planes.h"
 #include "stage_cache.h"
@@ -473,6 +474,17 @@ em::val slice(em::val stl_bytes, std::string params_json, em::val onProgress) {
 
   // ---- PASS 2 precomputation: per-layer geometry separation and infill line generation (split out of the emission loop below) ----
   //  A verbatim move of the computation block from inside the old emission loop — formulas and call order unchanged (verified byte-identical against golden).
+  // Issue 80: adaptive / support cubic read an octree over the whole object, built once here before the layers fill
+  //  in parallel (upstream PrintObject::prepare_adaptive_infill_data); the other ported patterns read the options.
+  {
+    fill_bridge::SliceFillOptions fillOptions;
+    fillOptions.lateral_lattice_angle_1 = params.lateral_lattice_angle_1;
+    fillOptions.lateral_lattice_angle_2 = params.lateral_lattice_angle_2;
+    fillOptions.infill_shift_step = params.infill_shift_step;
+    static_assert(sizeof(Triangle) == 9 * sizeof(float), "prepare_slice_fill reads Triangle as 9 packed floats");
+    fill_bridge::prepare_slice_fill(reinterpret_cast<const float*>(triangles.data()), triangles.size(), zShift,
+                                    params.sparse_infill_pattern, params.infill_density, lineWidth, fillOptions);
+  }
   auto precomputeLayer = [&](int i) -> EmitPrecompute { return precompute_layer_emit(context, i); };
 
 #ifdef __EMSCRIPTEN_PTHREADS__

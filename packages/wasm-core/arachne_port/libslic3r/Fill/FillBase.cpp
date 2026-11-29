@@ -56,6 +56,18 @@ Fill* Fill::new_from_type(const InfillPattern type)
     // FillRectilinear/FillSupportBase live in FillRectilinear.hpp (now linked via build.sh FILL_SRC).
     case ipRectilinear:        return new FillRectilinear();
     case ipSupportBase:        return new FillSupportBase();
+    // ISSUE-80 UNTRIM: restore the upstream cases whose classes were already compiled in FillRectilinear.cpp
+    //  (and FillAdaptive.cpp, ported for adaptive/support cubic). The kernel only reaches them through
+    //  fill_bridge's name map, so rectilinear/grid/triangles/zigzag keep the kernel's own lines unchanged.
+    case ipCubic:              return new FillCubic();
+    case ipQuarterCubic:       return new FillQuarterCubic();
+    case ipStars:              return new FillStars();
+    case ipAlignedRectilinear: return new FillAlignedRectilinear();
+    case ipLateralLattice:     return new FillLateralLattice();
+    case ipLateralHoneycomb:   return new FillLateralHoneycomb();
+    case ipCrossZag:           return new FillCrossZag();
+    case ipAdaptiveCubic:      return new FillAdaptive::Filler();
+    case ipSupportCubic:       return new FillAdaptive::Filler();
     default:                   return nullptr;
     }
 }

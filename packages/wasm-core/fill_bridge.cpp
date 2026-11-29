@@ -7,6 +7,8 @@
 #include "arachne_port/libslic3r/Geometry.hpp"
 #include "arachne_port/libslic3r/ExtrusionEntityCollection.hpp"
 #include "arachne_port/libslic3r/ShortestPath.hpp"
+#include "arachne_port/libslic3r/Fill/FillAdaptive.hpp"
+#include <admesh/stl.h>
 #include <memory>
 #include <cmath>
 
@@ -23,7 +25,58 @@ static InfillPattern pat_from_name(const std::string& name) {
     if (name=="3dhoneycomb")  return ip3DHoneycomb;
     if (name=="crosshatch")   return ipCrossHatch;
     if (name=="concentric")   return ipConcentric;
+    // Issue 80: upstream's names (PrintConfig.cpp s_keys_map_InfillPattern) for the patterns ported since.
+    if (name=="cubic")              return ipCubic;
+    if (name=="quartercubic")       return ipQuarterCubic;
+    if (name=="tri-hexagon")        return ipStars;
+    if (name=="alignedrectilinear") return ipAlignedRectilinear;
+    if (name=="lateral-lattice")    return ipLateralLattice;
+    if (name=="lateral-honeycomb")  return ipLateralHoneycomb;
+    if (name=="crosszag")           return ipCrossZag;
+    if (name=="adaptivecubic")      return ipAdaptiveCubic;
+    if (name=="supportcubic")       return ipSupportCubic;
     return ipCount; // unknown
+}
+
+// One slice at a time per module instance (a worker owns its kernel), so the per-slice state lives here.
+// ponytail: file-level state, set by prepare_slice_fill before PASS2 and only read while the layers fill in parallel.
+static SliceFillOptions g_options;
+static FillAdaptive::OctreePtr g_adaptive_octree;
+static FillAdaptive::OctreePtr g_support_octree;
+
+void prepare_slice_fill(const float* triangles, size_t triangle_count, double z_shift_mm, const std::string& pattern,
+                        double density, double line_width_mm, const SliceFillOptions& options)
+{
+    g_options = options;
+    g_adaptive_octree.reset();
+    g_support_octree.reset();
+    const InfillPattern infill_pattern = pat_from_name(pattern);
+    if (infill_pattern != ipAdaptiveCubic && infill_pattern != ipSupportCubic) return;
+    if (triangles == nullptr || triangle_count == 0 || density <= 0 || line_width_mm <= 0) return;
+    // adaptive_fill_line_spacing: extrusion_width / ((density / 100) * 0.333333333), density there in percent.
+    const double line_spacing = line_width_mm / (density * 0.333333333);
+    // prepare_adaptive_infill_data: the mesh rotated into the octree's frame. The kernel's triangles are already where
+    //  the layers are cut (upstream's trafo_centered), so only the octree rotation and the raft shift apply.
+    indexed_triangle_set mesh;
+    mesh.vertices.reserve(triangle_count * 3);
+    mesh.indices.reserve(triangle_count);
+    const Eigen::Matrix3d to_octree = FillAdaptive::transform_to_octree().toRotationMatrix();
+    for (size_t triangle = 0; triangle < triangle_count; ++triangle) {
+        const float* corners = triangles + triangle * 9;
+        for (int corner = 0; corner < 3; ++corner) {
+            const Vec3d seated(corners[corner * 3], corners[corner * 3 + 1], corners[corner * 3 + 2] + z_shift_mm);
+            mesh.vertices.emplace_back((to_octree * seated).cast<float>());
+        }
+        const int first = int(triangle * 3);
+        mesh.indices.emplace_back(first, first + 1, first + 2);
+    }
+    // ponytail: upstream also feeds the triangulated internal-bridge surfaces as overhangs; the kernel builds those per layer
+    //  inside PASS2, after this runs, so support cubic densifies under the mesh's own overhangs only.
+    const std::vector<Vec3d> no_bridge_overhangs;
+    if (infill_pattern == ipAdaptiveCubic)
+        g_adaptive_octree = FillAdaptive::build_octree(mesh, no_bridge_overhangs, line_spacing, false);
+    else
+        g_support_octree = FillAdaptive::build_octree(mesh, no_bridge_overhangs, line_spacing, true);
 }
 
 static Polygon to_polygon(const MillimetrePath& polygon_mm) {
@@ -48,6 +101,12 @@ std::vector<MillimetrePath> generate_fill(const std::vector<MillimetrePath>& reg
 
     std::unique_ptr<Fill> fill(Fill::new_from_type(infill_pattern));
     if (!fill) return out;
+    if (infill_pattern == ipAdaptiveCubic || infill_pattern == ipSupportCubic) {
+        // Without an octree (prepare_slice_fill not run, or a support-only octree with nothing to support) there are no
+        //  lines; the kernel then fills the region as rectilinear, which is what it did before issue 80.
+        fill->adapt_fill_octree = infill_pattern == ipSupportCubic ? g_support_octree.get() : g_adaptive_octree.get();
+        if (!fill->adapt_fill_octree) return out;
+    }
     fill->spacing        = spacing_mm;
     fill->z              = z_mm;
     fill->layer_id       = (size_t) std::max(0, layer_id);
@@ -62,6 +121,15 @@ std::vector<MillimetrePath> generate_fill(const std::vector<MillimetrePath>& reg
     if (density <= 0) fill_density = 0.15;
     params.density     = float(fill_density);
     params.dont_adjust = true;
+    // Issue 80: the FillParams upstream's Layer::make_fills sets for these patterns (Fill.cpp).
+    params.pattern                 = infill_pattern;
+    params.lateral_lattice_angle_1 = g_options.lateral_lattice_angle_1;
+    params.lateral_lattice_angle_2 = g_options.lateral_lattice_angle_2;
+    if (infill_pattern == ipCrossZag) {
+        const double shift = scale_(g_options.infill_shift_step) * double(fill->layer_id / 2);
+        if (fill->layer_id % 2 == 0) params.horiz_move -= float(shift);
+        else                          params.horiz_move += float(shift);
+    }
 
     Surface surface(stInternal, region);
     Polylines polylines;

@@ -166,7 +166,11 @@ Paths build_sparse(const Paths& region, const std::string& pattern, double base,
     return clip_open(lines, region);
   }
   // Stage 8: the real ported Fill patterns (gyroid is replaced by the real TPMS; the old sine approximation is preserved as gyroid_approx)
-  if (pattern=="gyroid"||pattern=="honeycomb"||pattern=="3dhoneycomb"||pattern=="crosshatch"||pattern=="concentric") {
+  if (pattern=="gyroid"||pattern=="honeycomb"||pattern=="3dhoneycomb"||pattern=="crosshatch"||pattern=="concentric"
+      // Issue 80: upstream's own Fill classes, already ported in FillRectilinear.cpp / FillAdaptive.cpp
+      ||pattern=="cubic"||pattern=="quartercubic"||pattern=="tri-hexagon"||pattern=="alignedrectilinear"
+      ||pattern=="lateral-lattice"||pattern=="lateral-honeycomb"||pattern=="crosszag"
+      ||pattern=="adaptivecubic"||pattern=="supportcubic") {
     Paths realLines = real_fill(region, pattern, density, lineWidth, base, z, layerIndex);
     if (!realLines.empty()) return realLines;   // on failure, fall through to rectilinear below
   }
