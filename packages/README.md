@@ -103,7 +103,8 @@ A runnable version of the above ships with the package: `node node_modules/three
 got away with. `'over_bed_model'` — the model sliced outside the printable area, which otherwise reports
 plausible time and material and no error (see [Before You Ship](#before-you-ship)).
 `'sparse_infill_pattern_unsupported'` — the params named an infill pattern the kernel does not implement yet
-(`cubic`, `lightning`, `tri-hexagon`, …; the implemented ones are `KERNEL_PATTERNS` in `three-slicer/settings`),
+(`lightning`, `line`, `lockedzag`, the TPMS and plane-path ones; the implemented ones are `KERNEL_PATTERNS` in
+`three-slicer/settings`),
 so the infill was sliced as rectilinear. Every path
 carries it: the direct handle, `createSlicerClient()`, and the raw worker's `done` reply.
 
