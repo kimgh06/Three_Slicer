@@ -78,8 +78,10 @@ const { KERNEL_INFILL_PATTERNS } = await import('../../engine/src/warnings.js')
 // The engine's Node-safe copy feeds result.warnings, the settings one feeds the panel and ignoredKernelSettings.
 check('the engine warning list and the settings list agree',
   JSON.stringify([...KERNEL_INFILL_PATTERNS].sort()) === JSON.stringify([...KERNEL_PATTERNS].sort()))
-check('cubic is reported ignored', ignoredKernelSettings({ sparse_infill_pattern: 'cubic' }).includes('sparse_infill_pattern'))
-check('...and derives to rectilinear', deriveKernelParams({ sparse_infill_pattern: 'cubic' }).sparse_infill_pattern === 'rectilinear')
+check('lightning is reported ignored', ignoredKernelSettings({ sparse_infill_pattern: 'lightning' }).includes('sparse_infill_pattern'))
+check('...and derives to rectilinear', deriveKernelParams({ sparse_infill_pattern: 'lightning' }).sparse_infill_pattern === 'rectilinear')
+check('the cubic family reaches the kernel', ['cubic', 'adaptivecubic', 'quartercubic', 'supportcubic']
+  .every(pattern => deriveKernelParams({ sparse_infill_pattern: pattern }).sparse_infill_pattern === pattern))
 check('gyroid is not reported', !ignoredKernelSettings({ sparse_infill_pattern: 'gyroid' }).length)
 
 console.log('\n[settings: applyPreset clear-then-merge]')

@@ -10,11 +10,13 @@
 // stay exactly where they were — this is an additional view of them, not a replacement.
 
 // The sparse infill patterns the kernel's build_sparse (wasm-core/geom_helpers.cpp) dispatches on. Any other value
-//  slices as rectilinear with no error — issue 80: `cubic` produced G-code byte-identical to `rectilinear`.
+//  slices as rectilinear with no error — issue 80 measured `cubic` byte-identical to `rectilinear` before it was ported.
 // ponytail: duplicated from KERNEL_PATTERNS in viewer-package/src/settings/settings_core.js, because this module must
 //  stay Node-safe and that one imports JSON; test_kernel_params.mjs fails when the two lists drift.
 export const KERNEL_INFILL_PATTERNS = Object.freeze(['rectilinear', 'grid', 'triangles', 'zigzag', 'gyroid',
-  'gyroid_approx', 'honeycomb', '3dhoneycomb', 'crosshatch', 'concentric'])
+  'gyroid_approx', 'honeycomb', '3dhoneycomb', 'crosshatch', 'concentric',
+  'cubic', 'quartercubic', 'adaptivecubic', 'supportcubic', 'tri-hexagon', 'alignedrectilinear',
+  'lateral-lattice', 'lateral-honeycomb', 'crosszag'])
 
 const paramsObject = (params) => {
   if (typeof params !== 'string') return params

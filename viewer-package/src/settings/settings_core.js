@@ -31,10 +31,13 @@ export function settingScalar(settings, key) {
 }
 
 // Stage 8: real ported Fill patterns (gyroid TPMS/honeycomb/3dhoneycomb/crosshatch/concentric) + the older approximations.
-//  Every other sparse_infill_pattern the schema offers (cubic, lightning, tri-hexagon, ...) slices as rectilinear;
+//  Every other sparse_infill_pattern the schema offers (lightning, line, lockedzag, tpms, ...) slices as rectilinear;
 //  ignoredKernelSettings reports it and the settings panel labels it. Mirrored in engine/src/warnings.js.
 export const KERNEL_PATTERNS = ['rectilinear', 'grid', 'triangles', 'zigzag', 'gyroid', 'gyroid_approx',
-  'honeycomb', '3dhoneycomb', 'crosshatch', 'concentric']
+  'honeycomb', '3dhoneycomb', 'crosshatch', 'concentric',
+  // Issue 80: upstream's own Fill classes (FillRectilinear.cpp, FillAdaptive.cpp) behind fill_bridge's name map.
+  'cubic', 'quartercubic', 'adaptivecubic', 'supportcubic', 'tri-hexagon', 'alignedrectilinear',
+  'lateral-lattice', 'lateral-honeycomb', 'crosszag']
 const KERNEL_SEAMS = ['nearest', 'aligned', 'back', 'random']
 
 // ---- Pass-through kernel parameters -----------------------------------------------------------------------
@@ -56,6 +59,8 @@ const PASSTHROUGH_NUM = [
   'tree_support_branch_diameter_angle', 'tree_support_angle_slow', 'tree_support_tip_diameter',
   'tree_support_top_rate', 'tree_support_wall_count',
   'support_object_first_layer_gap',
+  // Read by the lateral-lattice and crosszag infill patterns (fill_bridge SliceFillOptions).
+  'lateral_lattice_angle_1', 'lateral_lattice_angle_2', 'infill_shift_step',
   // The tree support's build-volume ceiling. Distinct from bed_height above — that one is the kernel's own
   //  off-the-bed check — but both come from this single schema key, because upstream has one option for both jobs.
   'printable_height',
