@@ -1,6 +1,7 @@
 // finish.cpp — extracted verbatim from slicer_core.cpp (pure code move; no behavior change).
 //  Builds the stats object returned by slice(). The values it reads are all already final at the call site.
 #include "slice_ctx.h"
+#include "geom_helpers.h"   // sparse_pattern_implemented
 
 #include <emscripten/emscripten.h>
 #include <string>
@@ -37,6 +38,8 @@ em::val build_stats(const SliceContext& context, const GcodeWriter& writer, cons
   const ExtrusionBedOverflow overflow = extrusion_bed_overflow(writer, *context.params);
   stats.set("over_bed", over_bed || overflow.any());
   stats.set("over_bed_model", over_bed);       // the model-only verdict, kept so the two can be told apart
+  // Issue 80: a pattern build_sparse does not draw slices as rectilinear with no error; result.warnings names it.
+  stats.set("sparse_infill_unsupported", !sparse_pattern_implemented(context.params->sparse_infill_pattern));
   stats.set("over_bed_x", overflow.x);             // how far past the bed the toolpaths reach, mm (0 = inside)
   stats.set("over_bed_y", overflow.y);
   stats.set("over_bed_z", overflow.z);   // emitted top layer past printable_height (raft included), mm

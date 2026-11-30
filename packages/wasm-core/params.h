@@ -153,7 +153,10 @@ struct Params {
   //  the custom G-code templates are expanded by upstream's PlaceholderParser (custom_gcode.cpp); absent = the raw path.
   std::string placeholder_config;
   // New in stage 4 (path and G-code level)
-  std::string sparse_infill_pattern="rectilinear";     // rectilinear|grid|triangles|zigzag|gyroid
+  std::string sparse_infill_pattern="rectilinear";     // rectilinear|grid|triangles|zigzag|gyroid|... (KERNEL_PATTERNS in settings_core.js)
+  double lateral_lattice_angle_1=-45.0;                 // lateral_lattice_angle_1 (degrees), lateral-lattice infill
+  double lateral_lattice_angle_2=45.0;                  // lateral_lattice_angle_2 (degrees), lateral-lattice infill
+  double infill_shift_step=0.4;                         // infill_shift_step (mm), crosszag infill's per-layer shift
   double fan_speed=100.0;                               // fan_speed (%)
   int    close_fan_the_first_x_layers=1;               // close_fan_the_first_x_layers
   int    full_fan_speed_layer=3;                        // full_fan_speed_layer

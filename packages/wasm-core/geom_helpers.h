@@ -14,6 +14,8 @@ Paths morph_open(const Paths& in, double radius);
 std::vector<Paths> split_components(const Paths& in);
 Paths grid_snap(const Paths& region, double cell);
 Paths tree_taper(const Paths& in, double shrink, double minRadius);
+// Whether build_sparse draws this sparse_infill_pattern itself; otherwise it slices as rectilinear.
+bool sparse_pattern_implemented(const std::string& pattern);
 Paths build_sparse(const Paths& region, const std::string& pattern, double base, double spacing, int layerIndex, double z, double lineWidth, double density);
 double paths_length(const Paths& paths, bool closed);
 double walls_length(const std::vector<Paths>& walls);

@@ -74,12 +74,30 @@ check('null map reports nothing', ignoredKernelSettings(null).length === 0)
 
 console.log('\n[settings: infill patterns the kernel lacks (issue 80)]')
 const { KERNEL_PATTERNS } = await import('../../engine/src/settings.js')
-const { KERNEL_INFILL_PATTERNS } = await import('../../engine/src/warnings.js')
-// The engine's Node-safe copy feeds result.warnings, the settings one feeds the panel and ignoredKernelSettings.
-check('the engine warning list and the settings list agree',
-  JSON.stringify([...KERNEL_INFILL_PATTERNS].sort()) === JSON.stringify([...KERNEL_PATTERNS].sort()))
-check('cubic is reported ignored', ignoredKernelSettings({ sparse_infill_pattern: 'cubic' }).includes('sparse_infill_pattern'))
-check('...and derives to rectilinear', deriveKernelParams({ sparse_infill_pattern: 'cubic' }).sparse_infill_pattern === 'rectilinear')
+const { schema } = await import('../../engine/src/data.js')
+const { createSlicer } = await import('../../engine/index.js')
+{
+  // The kernel's build_sparse is what decides; KERNEL_PATTERNS (panel labels, deriveKernelParams) must say the same
+  //  for every value the schema offers. Raw params, so deriveKernelParams' own fallback does not hide a mismatch.
+  const cube = new DataView(new ArrayBuffer(84 + 12 * 50))
+  const corners = [[-5, -5, 0], [5, -5, 0], [5, 5, 0], [-5, 5, 0], [-5, -5, 10], [5, -5, 10], [5, 5, 10], [-5, 5, 10]]
+  const faces = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]]
+  cube.setUint32(80, faces.length, true)
+  faces.forEach((face, index) => face.forEach((corner, vertex) => corners[corner]
+    .forEach((value, axis) => cube.setFloat32(84 + index * 50 + 12 + vertex * 12 + axis * 4, value, true))))
+  const slicer = await createSlicer()
+  const disagreeing = schema.sparse_infill_pattern.enum_values.filter(pattern => {
+    const result = slicer.slice(cube.buffer.slice(0), { layer_height: 0.5, infill_density: 0.2, sparse_infill_pattern: pattern })
+    return result.stats.sparse_infill_unsupported === KERNEL_PATTERNS.includes(pattern)
+  })
+  slicer.dispose()
+  check('KERNEL_PATTERNS matches what the kernel draws, over every schema pattern', disagreeing.length === 0,
+    disagreeing.join(', '))
+}
+check('lightning is reported ignored', ignoredKernelSettings({ sparse_infill_pattern: 'lightning' }).includes('sparse_infill_pattern'))
+check('...and derives to rectilinear', deriveKernelParams({ sparse_infill_pattern: 'lightning' }).sparse_infill_pattern === 'rectilinear')
+check('the cubic family reaches the kernel', ['cubic', 'adaptivecubic', 'quartercubic', 'supportcubic']
+  .every(pattern => deriveKernelParams({ sparse_infill_pattern: pattern }).sparse_infill_pattern === pattern))
 check('gyroid is not reported', !ignoredKernelSettings({ sparse_infill_pattern: 'gyroid' }).length)
 
 console.log('\n[settings: applyPreset clear-then-merge]')

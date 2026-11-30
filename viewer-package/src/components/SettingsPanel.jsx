@@ -65,8 +65,10 @@ function widgetFor(def) {
 }
 // The schema offers every upstream infill pattern; the kernel slices the ones it lacks as rectilinear (issue 80).
 //  Saying so on the option is what stops a pick from looking like it took effect.
-const optionLabel = (optKey, value, label) => (optKey === 'sparse_infill_pattern' && !KERNEL_PATTERNS.includes(value)
-  ? `${label} (not supported yet: slices as rectilinear)` : label)
+function optionLabel(optKey, value, label) {
+  if (optKey !== 'sparse_infill_pattern' || KERNEL_PATTERNS.includes(value)) return label
+  return `${label} (not supported yet: slices as rectilinear)`
+}
 function ModeBadge({ mode }) { return <span className={`badge mode-${mode ?? 'none'}`}>{mode ?? '—'}</span> }
 
 function EditableWidget({ def, optKey, settings, setSettings, disabled, customWidgets }) {
