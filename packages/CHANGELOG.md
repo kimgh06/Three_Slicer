@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.5 — 2026-11-30
+
+### Added
+
+- Nine more `sparse_infill_pattern` values slice with upstream's own Fill classes instead of falling back to
+  rectilinear (issue 80): `cubic`, `quartercubic`, `tri-hexagon`, `alignedrectilinear`, `lateral-lattice`,
+  `lateral-honeycomb` and `crosszag` were already compiled in `FillRectilinear.cpp` and only missing from the factory;
+  `adaptivecubic` and `supportcubic` come from OrcaSlicer's `FillAdaptive.cpp`, with the octree built once per slice
+  over the seated mesh. New params `lateral_lattice_angle_1/2` and `infill_shift_step`. Filament on the 3M-facet
+  benchmark model: cubic 9921 mm, adaptive cubic 9114 mm, support cubic 9020 mm; adaptive cubic slices 1.8 s slower
+  than cubic there (octree build, st). Support cubic leaves out upstream's internal-bridge overhangs, which the kernel
+  builds per layer after the octree.
+- `result.warnings` carries `'sparse_infill_pattern_unsupported'` when a pattern the kernel does not draw was sliced
+  as rectilinear (`stats.sparse_infill_unsupported`, decided by `build_sparse` itself). The settings panel labels
+  those options, and `ignoredKernelSettings()` reports them. Still unsupported: `lightning`, `line`, `lockedzag`,
+  `tpmsd`, `tpmsfk`, `hilbertcurve`, `archimedeanchords`, `octagramspiral`; on a multi-material slice every pattern
+  but rectilinear.
+- The process card has a Save button: the process settings alone as the process `.json` OrcaSlicer imports and
+  `readPresetFile` reads (issue 79). They used to be saved only inside a printer bundle, and only under a preset name.
+
+### Changed
+
+- The nine patterns the kernel already drew are byte-identical, and golden is unchanged.
+
 ## 0.4.4 — 2026-11-20
 
 Slice-all of a 28-plate project (Hylian Shield, Bambu Lab P1S, organic tree support) in Chrome, 8 workers, GPU on,
