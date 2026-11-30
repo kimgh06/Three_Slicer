@@ -11,5 +11,5 @@ export {
   // The move-scrub queries, likewise: use_move_scrub.js is on the far side of the boundary now.
   layerMoveCount, topMoveLayer, moveCursor,
 } from '../core/toolpath_segments.js'
-export { VIEW_TYPES, computeColors } from '../core/toolpath_views.js'
+export { VIEW_TYPES, computeColors, computeSegmentColors } from '../core/toolpath_views.js'
 export { VERTEX_DATA, makeToolpath } from './toolpath_mesh.js'

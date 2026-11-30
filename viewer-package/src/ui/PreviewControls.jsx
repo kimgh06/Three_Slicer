@@ -21,7 +21,7 @@ export default function PreviewControls({
   let singleClass = 'ctl-btn'
   if (singleLayer) singleClass = 'ctl-btn on'
   return (
-    <div className="slice-layer" data-testid="preview-controls">
+    <div className="slice-layer" data-testid="preview-controls" style={{ contain: 'layout style' }}>
       <label className="view-type-row">View type
         <select value={viewType} onChange={onViewType} data-testid="view-type-select" title="What the toolpath colors represent — feature type, speed, layer height, width, fan, temperature, printing filament">
           {VIEW_TYPES.map(v => <option key={v.key} value={v.key}>{v.label}</option>)}
