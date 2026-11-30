@@ -576,7 +576,7 @@ const handleMessage = async (e) => {
     // withSliceWarnings names what the slice got away with (an off-bed model) on the result itself, and
     //  withSliceThroughput how fast it ran — the raw protocol carries both, so createSlicerClient's callers get
     //  them without the client having to re-derive anything.
-    const result = withSliceThroughput(withSliceWarnings(r, d.params), performance.now() - started)
+    const result = withSliceThroughput(withSliceWarnings(r), performance.now() - started)
     if (exportedPreview) {
       const shown = exportedResult(result, streamedLayers, streamedGcode, d.params, d.deferPreview === true)
       reply({ type: 'done', result: shown }, layerBuffers(shown.layers))
