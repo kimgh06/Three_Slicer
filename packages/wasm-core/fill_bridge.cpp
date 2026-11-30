@@ -104,7 +104,8 @@ std::vector<MillimetrePath> generate_fill(const std::vector<MillimetrePath>& reg
     if (infill_pattern == ipAdaptiveCubic || infill_pattern == ipSupportCubic) {
         // Without an octree (prepare_slice_fill not run, or a support-only octree with nothing to support) there are no
         //  lines; the kernel then fills the region as rectilinear, which is what it did before issue 80.
-        fill->adapt_fill_octree = infill_pattern == ipSupportCubic ? g_support_octree.get() : g_adaptive_octree.get();
+        fill->adapt_fill_octree = g_adaptive_octree.get();
+        if (infill_pattern == ipSupportCubic) fill->adapt_fill_octree = g_support_octree.get();
         if (!fill->adapt_fill_octree) return out;
     }
     fill->spacing        = spacing_mm;

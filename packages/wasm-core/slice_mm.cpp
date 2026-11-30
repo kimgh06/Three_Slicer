@@ -1067,6 +1067,8 @@ em::val slice_multimaterial(std::vector<Triangle>& triangles, const Params& para
   { const ExtrusionBedOverflow overflow = extrusion_bed_overflow(writer, params);
     stats.set("over_bed", over_bed || overflow.any());
     stats.set("over_bed_model", over_bed);
+    // This path draws every sparse region with infill_clipped, so any other pattern was asked for and not printed.
+    stats.set("sparse_infill_unsupported", params.sparse_infill_pattern != "rectilinear");
     stats.set("over_bed_x", overflow.x);
     stats.set("over_bed_y", overflow.y);
     stats.set("over_bed_z", overflow.z); }

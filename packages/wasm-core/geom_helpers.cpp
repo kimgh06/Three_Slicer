@@ -151,6 +151,22 @@ static Paths real_fill(const Paths& region, const std::string& pattern, double d
   }
   return out;
 }
+// The patterns build_sparse draws with the ported upstream Fill classes (fill_bridge); issue 80 added the second row.
+static const char* const REAL_FILL_PATTERNS[] = {
+  "gyroid", "honeycomb", "3dhoneycomb", "crosshatch", "concentric",
+  "cubic", "quartercubic", "adaptivecubic", "supportcubic", "tri-hexagon", "alignedrectilinear",
+  "lateral-lattice", "lateral-honeycomb", "crosszag",
+};
+static bool is_real_fill_pattern(const std::string& pattern) {
+  for (const char* name : REAL_FILL_PATTERNS) if (pattern == name) return true;
+  return false;
+}
+// The one list of what build_sparse dispatches on; any other name falls through to rectilinear below, and
+//  finish.cpp reports that as stats.sparse_infill_unsupported.
+bool sparse_pattern_implemented(const std::string& pattern) {
+  if (pattern=="rectilinear"||pattern=="grid"||pattern=="triangles"||pattern=="zigzag"||pattern=="gyroid_approx") return true;
+  return is_real_fill_pattern(pattern);
+}
 // Sparse pattern dispatch (returns open paths). density = fraction (for the real ported Fill patterns).
 Paths build_sparse(const Paths& region, const std::string& pattern, double base, double spacing, int layerIndex, double z, double lineWidth, double density) {
   if (region.empty()||spacing<=1e-6) return {};
@@ -166,11 +182,7 @@ Paths build_sparse(const Paths& region, const std::string& pattern, double base,
     return clip_open(lines, region);
   }
   // Stage 8: the real ported Fill patterns (gyroid is replaced by the real TPMS; the old sine approximation is preserved as gyroid_approx)
-  if (pattern=="gyroid"||pattern=="honeycomb"||pattern=="3dhoneycomb"||pattern=="crosshatch"||pattern=="concentric"
-      // Issue 80: upstream's own Fill classes, already ported in FillRectilinear.cpp / FillAdaptive.cpp
-      ||pattern=="cubic"||pattern=="quartercubic"||pattern=="tri-hexagon"||pattern=="alignedrectilinear"
-      ||pattern=="lateral-lattice"||pattern=="lateral-honeycomb"||pattern=="crosszag"
-      ||pattern=="adaptivecubic"||pattern=="supportcubic") {
+  if (is_real_fill_pattern(pattern)) {
     Paths realLines = real_fill(region, pattern, density, lineWidth, base, z, layerIndex);
     if (!realLines.empty()) return realLines;   // on failure, fall through to rectilinear below
   }
