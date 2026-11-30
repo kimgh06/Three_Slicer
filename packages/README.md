@@ -104,8 +104,8 @@ got away with. `'over_bed_model'` — the model sliced outside the printable are
 plausible time and material and no error (see [Before You Ship](#before-you-ship)).
 `'sparse_infill_pattern_unsupported'` — the params named an infill pattern the kernel does not implement yet
 (`lightning`, `line`, `lockedzag`, the TPMS and plane-path ones; the implemented ones are `KERNEL_PATTERNS` in
-`three-slicer/settings`),
-so the infill was sliced as rectilinear. Every path
+`three-slicer/settings`), so the infill was sliced as rectilinear (`stats.sparse_infill_unsupported`). A
+multi-material slice draws every sparse region as rectilinear, so there any other pattern raises it. Every path
 carries it: the direct handle, `createSlicerClient()`, and the raw worker's `done` reply.
 
 `result.throughput` says how fast it ran, measured around the call on the same three paths:
