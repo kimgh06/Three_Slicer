@@ -49,6 +49,7 @@ export default function FilamentCard({
   //  slot — binds to the selected plate's effective map, and edits diff back into ITS override. The extruder
   //  projection below composes on top unchanged: it projects whatever pair it is handed.
   const scoped = cardScope({ settings: globalSettings, setSettings: setGlobalSettings, plateSettings, setPlateSettings, plateCount, selectedPlate, settingsScope })
+  const [foldOpen, setFoldOpen] = useState(false)
   const plateScope = scoped.plateScope
   const settings = scoped.settings, setSettings = scoped.setSettings
   // A material ASSIGNMENT is a whole set (assign() rebuilds every column), so in plate scope it is written whole —
@@ -247,7 +248,12 @@ export default function FilamentCard({
     }
     return next
   })
-  const panel = typeof filamentPanel === 'function' ? filamentPanel(project(settings ?? {}), setPanelSettings) : filamentPanel
+  const hasPanel = Boolean(filamentPanel)
+  let panel = null
+  if (foldOpen && hasPanel) {
+    if (typeof filamentPanel === 'function') panel = filamentPanel(project(settings ?? {}), setPanelSettings)
+    else panel = filamentPanel
+  }
 
   const label = name => (name ? name.replace(/\s*@.*$/, '') : '—')
 
@@ -331,10 +337,10 @@ export default function FilamentCard({
       </>)}
       {/* The editor itself is injected by the host (same slot pattern as the printer card's motion panel), so the
           viewer keeps no second copy of the settings form. Editing here is what makes a preset "Modified". */}
-      {panel && catalog.types.length > 0 && (
-        <details className="sc-fold" data-testid="filament-fold">
-          <summary><span className="sc-fold-lbl">Settings</span><b>{dirty ? 'Modified' : 'Preset'}</b></summary>
-          <div className="sc-fold-body">{panel}</div>
+      {hasPanel && catalog.types.length > 0 && (
+        <details className="sc-fold" data-testid="filament-fold" onToggle={e => setFoldOpen(e.currentTarget.open)}>
+          <summary><span className="sc-fold-lbl">Settings</span><b>{dirty && 'Modified'}{!dirty && 'Preset'}</b></summary>
+          {foldOpen && <div className="sc-fold-body">{panel}</div>}
         </details>
       )}
     </Section>

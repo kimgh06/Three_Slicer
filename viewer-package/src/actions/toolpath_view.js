@@ -4,9 +4,12 @@ import * as THREE from 'three'
 import { settingRaw, schemaDefault } from 'three-slicer-viewer/settings'
 import { buildSegmentData, roleRatios } from 'three-slicer-viewer'
 import { makeToolpath } from 'three-slicer-viewer'
-import { computeColors } from 'three-slicer-viewer'
+import { computeSegmentColors } from 'three-slicer-viewer'
 import { ROLE } from '../core/toolpath_encoding.js'
 import { resultToolColors } from '../core/gcode_parse.js'
+import { projectedPixels } from '../core/toolpath_lod.js'
+import { IMPOSTOR_MAX_PX } from '../core/octahedral.js'
+import { createToolpathImpostor } from '../scene/impostor_toolpath.js'
 
 // Toolpath build (stage 24: upstream libvgcode GPU instancing / all plates rendered at once).
 // The component keeps owning the refs/state; this factory only receives what it uses and is rebuilt each
@@ -25,6 +28,7 @@ export function makeToolpathView(deps) {
     const e = plateTpRef.current[idx]
     if (!e) return
     e.group.remove(e.ctl.mesh); e.group.remove(e.ctl.travLines); e.ctl.dispose()
+    if (e.impostor) { e.group.remove(e.impostor.mesh); e.impostor.dispose() }
     three.current.toolpathGroup?.remove(e.group)
     delete plateTpRef.current[idx]
     if (toolpathRef.current === e.ctl) { toolpathRef.current = null; segDataRef.current = null }
@@ -40,7 +44,8 @@ export function makeToolpathView(deps) {
     if (!toolpathGroup) return null
     disposePlateToolpath(idx)
     if (!layers || !layers.length) return null
-    const seg = buildSegmentData(layers, lineWidthRef.current)
+    const isCnc = !!plateResultsRef.current[idx]?.cnc
+    const seg = buildSegmentData(layers, lineWidthRef.current, { cnc: isCnc })
     if (import.meta.env?.DEV && seg.hasNaN) log.error('[toolpath] non-finite vertex data')   // dev regression detection
     const ctl = makeToolpath(THREE, seg)
     const off = plateOffsetsRef.current[idx] || { offX: 0, offZ: 0 }
@@ -48,13 +53,48 @@ export function makeToolpathView(deps) {
     group.rotation.x = -Math.PI / 2
     group.position.set(off.offX || 0, 0, off.offZ || 0)
     group.add(ctl.mesh); group.add(ctl.travLines)
+    let impostor = null
+    if (seg.bbox) {
+      const localBox = new THREE.Box3(new THREE.Vector3(...seg.bbox.min), new THREE.Vector3(...seg.bbox.max))
+      impostor = createToolpathImpostor(THREE, { sourceMesh: ctl.mesh, localBox })
+      group.add(impostor.mesh)
+      const worldCenter = new THREE.Vector3()
+      group.userData.updateImpostor = (camera, viewportPixels, renderer) => {
+        if (!ctl.isFullRange() || !camera?.isPerspectiveCamera) {
+          ctl.mesh.visible = true
+          impostor.mesh.visible = false
+          return false
+        }
+        group.updateMatrixWorld()
+        impostor.mesh.getWorldPosition(worldCenter)
+        const dist = camera.position.distanceTo(worldCenter)
+        const screenPx = projectedPixels(impostor.radius * 2, dist, camera.fov, viewportPixels)
+        if (screenPx > IMPOSTOR_MAX_PX) {
+          ctl.mesh.visible = true
+          impostor.mesh.visible = false
+          return false
+        }
+        if (!impostor.isReady()) {
+          impostor.stepBake(renderer)
+          if (!impostor.isReady()) {
+            ctl.mesh.visible = true
+            impostor.mesh.visible = false
+            return true   // still baking; keep rendering until finished
+          }
+        }
+        ctl.mesh.visible = false
+        impostor.mesh.visible = true
+        impostor.updateView(camera)
+        return false
+      }
+    }
     toolpathGroup.add(group)
     ctl.setTravelVisible(showTravelRef.current)
     ctl.setLayerRange(0, Math.max(0, layers.length - 1))            // unfocused default: full range
-    const cc = computeColors(seg, viewTypeRef.current, plateCtx(idx, viewCtx()))   // apply the current view type colors
-    ctl.setColors(cc.color)
+    const cc = computeSegmentColors(seg, viewTypeRef.current, plateCtx(idx, viewCtx()))   // apply the current view type colors
+    ctl.setColors(cc.segColor)
     // layers = source reference (used to detect a re-slice); colorRange = the legend for the colours just applied
-    const entry = { group, ctl, seg, layers, colorRange: legendOf(cc) }
+    const entry = { group, ctl, seg, layers, impostor, colorRange: legendOf(cc) }
     plateTpRef.current[idx] = entry
     return entry
   }
@@ -138,8 +178,9 @@ export function makeToolpathView(deps) {
   function applyViewColors() {
     const ctx = viewCtx()
     for (const [idx, e] of Object.entries(plateTpRef.current)) {
-      const cc = computeColors(e.seg, viewTypeRef.current, plateCtx(Number(idx), ctx))
-      e.ctl.setColors(cc.color)
+      const cc = computeSegmentColors(e.seg, viewTypeRef.current, plateCtx(Number(idx), ctx))
+      e.ctl.setColors(cc.segColor)
+      e.impostor?.invalidate()
       e.colorRange = legendOf(cc)
       if (e.ctl === toolpathRef.current) setColorRange(e.colorRange)
     }
