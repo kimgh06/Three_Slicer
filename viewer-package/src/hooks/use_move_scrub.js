@@ -15,7 +15,7 @@ import { layerMoveCount, moveCursor, topMoveLayer } from '../core/toolpath_segme
 //
 // `at === null` means "the whole layer", which is the state everything is in until someone drags the bar.
 
-export function useMoveScrub({ layerLo = 0, layerHi, layerCount, canvasMode, apiRef, toolpathRef, plateOffset, onEventRef }) {
+export function useMoveScrub({ layerLo = 0, layerHi, layerCount, canvasMode, apiRef, toolpathRef, plateOffset, onEventRef, activeTool = null }) {
   const [at, setAt] = useState(null)
 
   // The scrub's domain is the top layer's own move count, so a layer change invalidates the value rather than
@@ -40,8 +40,8 @@ export function useMoveScrub({ layerLo = 0, layerHi, layerCount, canvasMode, api
     if (at == null || !cursor?.point) { api.setNozzle?.(null); return }
     // The ghost sits where this layer ends — the same cursor at the layer's last move.
     const end = moveCursor(ctl.data, cursor.layer, layerMoveCount(ctl.data, cursor.layer))
-    api.setNozzle?.({ current: cursor.point, end: end?.point ?? null, ...(plateOffset || {}) })
-  }, [at, layerLo, layerHi, canvasMode, control])   // eslint-disable-line react-hooks/exhaustive-deps
+    api.setNozzle?.({ current: cursor.point, end: end?.point ?? null, tool: activeTool, ...(plateOffset || {}) })
+  }, [at, layerLo, layerHi, canvasMode, control, activeTool])   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (at == null) return

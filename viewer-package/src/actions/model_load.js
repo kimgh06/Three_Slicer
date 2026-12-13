@@ -222,7 +222,8 @@ export function makeModelLoad(deps) {
   //  parses it again; hand the parse through if a large file makes that measurable.)
   async function openGcodeFile(file) {
     const text = await file.text()
-    if (!parseGcode(text).stats.layers) { setError(`${file.name}: no printable moves found — is this G-code?`); return }
+    const parsed = parseGcode(text, { filename: file.name })
+    if (!parsed.stats.layers) { setError(`${file.name}: no printable moves found — is this G-code?`); return }
     openGcodePlates([{ index: selectedPlateRef?.current ?? 0, gcode: text }], file.name)
   }
 

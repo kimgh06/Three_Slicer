@@ -5,11 +5,90 @@
 
 #include "clip_util.h"
 #include "geom_helpers.h"
+#include "fill_bridge.h"
 
 #include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
+
+// The split of one layer's fill area into gap fill, shells, exposed bridge and sparse infill. Moved out of
+//  precompute_layer_emit unchanged so the adaptive/support cubic octree (issue 80) reads the same regions PASS2 prints.
+ShellRegions shell_regions(const SliceContext& context, int layerIndex) {
+    const Params& params = *context.params;
+    const std::vector<LayerData>& layers = *context.layers;
+    const int layerCount = context.layerCount;
+    const double lineWidth = context.lineWidth;
+    const LayerData& layer = layers[layerIndex];
+    // Gap fill. The classic generator already produced it (medial axis, variable width) and took it out of layer.fill, as
+    //  upstream's process_classic does. Arachne mode keeps the approximation it had: the morphological-open leftover of
+    //  the fill (gaps narrower than w) filled with single-width lines, open(X)=dilate(erode(X)), leftover = X−open,
+    //  excluded from fillCore to prevent double extrusion.
+    ShellRegions out;
+    Paths& gap = out.gap;
+    Paths& fillCore = out.fillCore;
+    fillCore = layer.fill;
+    if (params.wall_generator == "arachne" && !layer.fill.empty()) {
+      Paths opened = morph_open(layer.fill, lineWidth*0.5);
+      gap = clip_paths(layer.fill, opened, ctDifference);
+      gap = offset_paths(offset_paths(gap, -lineWidth*0.1), lineWidth*0.1);            // remove noise below 0.2w
+      if (!gap.empty()) fillCore = clip_paths(layer.fill, gap, ctDifference);
+    }
+
+    Paths& topSolid = out.topSolid;
+    Paths bottomSolid;
+    for (int j=layerIndex; j<=std::min(layerCount-1, layerIndex + params.top_shell_layers - 1); ++j) topSolid = union_paths(topSolid, layers[j].topSurface);
+    for (int j=std::max(0, layerIndex - params.bottom_shell_layers + 1); j<=layerIndex; ++j) bottomSolid = union_paths(bottomSolid, layers[j].bottomSurface);
+    Paths& solid = out.solid;
+    solid = clip_paths(union_paths(topSolid, bottomSolid), fillCore, ctIntersection);
+    // Bridge: the part of this layer's (layerIndex>0) exposed bottom ∩ solid that is not held up by support -> fan 100% + bridge_speed slowdown
+    // Sparse is what the shells leave, bridge included: taken from solid AFTER the bridge was split out, it also
+    //  covered the bridge, which then printed twice on the bridge layer (measured on the table fixture: 727 mm of
+    //  bridge and 121 mm of sparse over the same slab, 39 mm of it over air).
+    out.sparse = clip_paths(fillCore, solid, ctDifference);
+    Paths& bridge = out.bridge;
+    if (layerIndex>0 && !layer.bottomSurface.empty()) {
+      bridge = clip_paths(solid, layer.bottomSurface, ctIntersection);
+      if (params.enable_support && !layers[layerIndex-1].supportInterface.empty())
+        bridge = clip_paths(bridge, offset_paths(layers[layerIndex-1].supportInterface, lineWidth), ctDifference);   // a support contact surface is not a bridge
+      if (!bridge.empty()) solid = clip_paths(solid, bridge, ctDifference);            // split it out of the regular solid
+    }
+    return out;
+}
+
+// upstream's internal bridges over infill (PrintObject::bridge_over_infill's candidates, surfaces_w_bottom_z): where a
+//  layer's solid infill rests on the layer below's sparse infill, at the layer's bottom. They go into the adaptive and
+//  support cubic octrees, so the infill under them is dense enough to carry them.
+std::vector<fill_bridge::BridgeSurface> internal_bridges(const SliceContext& context) {
+    const std::vector<LayerData>& layers = *context.layers;
+    std::vector<fill_bridge::BridgeSurface> out;
+    if (context.params->spiral_mode) return out;   // PASS2 prints no infill in spiral mode
+    Paths sparseBelow;
+    for (int layerIndex = 0; layerIndex < context.layerCount; ++layerIndex) {
+        const LayerData& layer = layers[layerIndex];
+        if (layer.contour.empty()) {   // PASS2 leaves an empty layer at support only
+            sparseBelow.clear();
+            continue;
+        }
+        const ShellRegions regions = shell_regions(context, layerIndex);
+        if (!sparseBelow.empty() && !regions.solid.empty()) {
+            const double bottomZ = layer.z - layer.thickness + context.zShift;
+            for (const Paths& component : split_components(clip_paths(regions.solid, sparseBelow, ctIntersection))) {
+                fill_bridge::BridgeSurface bridge;
+                bridge.z_mm = bottomZ;
+                for (const Path& ring : component) {
+                    fill_bridge::MillimetrePath ringMm;
+                    ringMm.reserve(ring.size());
+                    for (const IntPoint& point : ring) ringMm.push_back({ point.x() * INV, point.y() * INV });
+                    bridge.rings.push_back(std::move(ringMm));
+                }
+                out.push_back(std::move(bridge));
+            }
+        }
+        sparseBelow = regions.sparse;
+    }
+    return out;
+}
 
 EmitPrecompute precompute_layer_emit(const SliceContext& context, int layerIndex) {
   const Params& params = *context.params;
@@ -59,32 +138,14 @@ EmitPrecompute precompute_layer_emit(const SliceContext& context, int layerIndex
     precompute.feeds = role_feeds(params, layerIndex==0 && raftLayers==0, layerIndex + raftLayers, raftLayers, precompute.supportFeed, precompute.supportFeed, -1.0);
     if (layer.contour.empty() || params.spiral_mode) return precompute;   // empty layer = support only, spiral = precompute unused
 
-    // Gap fill. The classic generator already produced it (medial axis, variable width) and took it out of layer.fill, as
-    //  upstream's process_classic does. Arachne mode keeps the approximation it had: the morphological-open leftover of
-    //  the fill (gaps narrower than w) filled with single-width lines, open(X)=dilate(erode(X)), leftover = X−open,
-    //  excluded from fillCore to prevent double extrusion.
-    Paths gap, fillCore = layer.fill;
-    if (params.wall_generator == "arachne" && !layer.fill.empty()) {
-      Paths opened = morph_open(layer.fill, lineWidth*0.5);
-      gap = clip_paths(layer.fill, opened, ctDifference);
-      gap = offset_paths(offset_paths(gap, -lineWidth*0.1), lineWidth*0.1);            // remove noise below 0.2w
-      if (!gap.empty()) fillCore = clip_paths(layer.fill, gap, ctDifference);
-    }
+    const ShellRegions regions = shell_regions(context, layerIndex);
+    const Paths& gap = regions.gap;
+    const Paths& fillCore = regions.fillCore;
+    const Paths& topSolid = regions.topSolid;
+    Paths solid = regions.solid;
+    const Paths& bridge = regions.bridge;
+    const Paths& sparse = regions.sparse;
     if (!gap.empty()) precompute.gapLines = infill_clipped(gap, params.infill_angle, lineWidth);
-
-    Paths topSolid, bottomSolid;
-    for (int j=layerIndex; j<=std::min(layerCount-1, layerIndex + params.top_shell_layers - 1); ++j) topSolid = union_paths(topSolid, layers[j].topSurface);
-    for (int j=std::max(0, layerIndex - params.bottom_shell_layers + 1); j<=layerIndex; ++j) bottomSolid = union_paths(bottomSolid, layers[j].bottomSurface);
-    Paths solid  = clip_paths(union_paths(topSolid, bottomSolid), fillCore, ctIntersection);
-    // Bridge: the part of this layer's (layerIndex>0) exposed bottom ∩ solid that is not held up by support -> fan 100% + bridge_speed slowdown
-    Paths bridge;
-    if (layerIndex>0 && !layer.bottomSurface.empty()) {
-      bridge = clip_paths(solid, layer.bottomSurface, ctIntersection);
-      if (params.enable_support && !layers[layerIndex-1].supportInterface.empty())
-        bridge = clip_paths(bridge, offset_paths(layers[layerIndex-1].supportInterface, lineWidth), ctDifference);   // a support contact surface is not a bridge
-      if (!bridge.empty()) solid = clip_paths(solid, bridge, ctDifference);            // split it out of the regular solid
-    }
-    Paths sparse = clip_paths(fillCore, solid, ctDifference);
     double solidAngle;
     if (layerIndex%2==0) solidAngle = 45.0;
     else solidAngle = 135.0;

@@ -9,6 +9,8 @@
 #include "arachne_port/libslic3r/ShortestPath.hpp"
 #include "arachne_port/libslic3r/Fill/FillAdaptive.hpp"
 #include <admesh/stl.h>
+#include <earcut/earcut.hpp>
+#include <array>
 #include <memory>
 #include <cmath>
 
@@ -44,8 +46,35 @@ static SliceFillOptions g_options;
 static FillAdaptive::OctreePtr g_adaptive_octree;
 static FillAdaptive::OctreePtr g_support_octree;
 
+bool pattern_reads_octree(const std::string& pattern) {
+    const InfillPattern infill_pattern = pat_from_name(pattern);
+    return infill_pattern == ipAdaptiveCubic || infill_pattern == ipSupportCubic;
+}
+
+// upstream triangulate_expolygon_3d(surface.expolygon, bottom_z): the octree only asks which cubes a triangle
+//  touches, so any triangulation of the area does; earcut is the header-only one already in third_party.
+static void append_bridge_triangles(const BridgeSurface& bridge, std::vector<Vec3d>& out) {
+    using Ring = std::vector<std::array<double, 2>>;
+    std::vector<Ring> polygon;
+    std::vector<Vec2d> flat;
+    for (const MillimetrePath& ring : bridge.rings) {
+        if (ring.size() < 3) continue;
+        Ring points;
+        points.reserve(ring.size());
+        for (const auto& point : ring) {
+            points.push_back({ point.first, point.second });
+            flat.emplace_back(point.first, point.second);
+        }
+        polygon.push_back(std::move(points));
+    }
+    if (polygon.empty()) return;
+    for (uint32_t index : mapbox::earcut<uint32_t>(polygon))
+        out.emplace_back(flat[index].x(), flat[index].y(), bridge.z_mm);
+}
+
 void prepare_slice_fill(const float* triangles, size_t triangle_count, double z_shift_mm, const std::string& pattern,
-                        double density, double line_width_mm, const SliceFillOptions& options)
+                        double density, double line_width_mm, const std::vector<BridgeSurface>& bridges,
+                        const SliceFillOptions& options)
 {
     g_options = options;
     g_adaptive_octree.reset();
@@ -70,13 +99,15 @@ void prepare_slice_fill(const float* triangles, size_t triangle_count, double z_
         const int first = int(triangle * 3);
         mesh.indices.emplace_back(first, first + 1, first + 2);
     }
-    // ponytail: upstream also feeds the triangulated internal-bridge surfaces as overhangs; the kernel builds those per layer
-    //  inside PASS2, after this runs, so support cubic densifies under the mesh's own overhangs only.
-    const std::vector<Vec3d> no_bridge_overhangs;
+    // prepare_adaptive_infill_data: the internal bridges, triangulated at their bottom z and rotated likewise, go into
+    //  both octrees as overhangs (support cubic does not filter them by facing, as it does the mesh).
+    std::vector<Vec3d> bridge_overhangs;
+    for (const BridgeSurface& bridge : bridges) append_bridge_triangles(bridge, bridge_overhangs);
+    for (Vec3d& point : bridge_overhangs) point = (to_octree * point).eval();
     if (infill_pattern == ipAdaptiveCubic)
-        g_adaptive_octree = FillAdaptive::build_octree(mesh, no_bridge_overhangs, line_spacing, false);
+        g_adaptive_octree = FillAdaptive::build_octree(mesh, bridge_overhangs, line_spacing, false);
     else
-        g_support_octree = FillAdaptive::build_octree(mesh, no_bridge_overhangs, line_spacing, true);
+        g_support_octree = FillAdaptive::build_octree(mesh, bridge_overhangs, line_spacing, true);
 }
 
 static Polygon to_polygon(const MillimetrePath& polygon_mm) {

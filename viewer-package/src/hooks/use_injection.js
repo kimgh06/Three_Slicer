@@ -36,7 +36,9 @@ function useGcodeInjection(gcode, deps) {
     try {
       for (const [idx, text] of entries) {
         if (idx >= plateCountRef.current) continue   // past MAX_PLATES: growPlates stopped short of it
-        const parsed = parseGcode(text, { filamentDiameter: Number(kp.filament_diameter) || 1.75 })
+        const parseOpts = { filamentDiameter: Number(kp.filament_diameter) || 1.75 }
+        if (tech === 'CNC') parseOpts.dialect = 'cnc'
+        const parsed = parseGcode(text, parseOpts)
         if (!parsed.layers.length) continue
         // api.platePos follows the heterogeneous layout when plates carry different beds; the corner offset
         //  below still uses the GLOBAL bed (ponytail: an injected artifact on a bed-override plate lands with
@@ -44,7 +46,15 @@ function useGcodeInjection(gcode, deps) {
         const origin = apiRef?.current?.platePos?.(idx) ?? platePosition(idx, plateCountRef.current, bw, bd)
         // G-code is in printer coordinates, so the plate's display offset takes the bed centre in them back off.
         plateOffsetsRef.current[idx] = { offX: origin.x - center.x, offZ: origin.z + center.y }
-        plateResultsRef.current[idx] = { stats: parsed.stats, layers: parsed.layers, gcode: text }
+        plateResultsRef.current[idx] = {
+          stats: parsed.stats,
+          layers: parsed.layers,
+          gcode: text,
+          formatVersion: parsed.formatVersion,
+          operations: parsed.operations,
+          diagnostics: parsed.diagnostics,
+          incompletePreview: parsed.incompletePreview,
+        }
         shown.push(idx)
       }
     } catch (e) { setError('G-code parse failed: ' + (e?.message || e)); return }

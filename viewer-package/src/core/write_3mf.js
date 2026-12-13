@@ -211,6 +211,7 @@ const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8"?>
 //  Only plates that exist are written, and the plate count with them: an override left on a plate index the
 //  import does not recreate would come back attached to whatever plate takes that index next.
 export const VIEWER_SETTINGS_MEMBER = 'Metadata/three_slicer_settings.json'
+export const CNC_SETTINGS_MEMBER = 'Metadata/three_slicer_cnc.json'
 
 // The per-facet paint attributes upstream's 3mf uses, one per annotation of the per-object store.
 const PAINT_ATTRIBUTES = [['color', 'paint_color'], ['supports', 'paint_supports'], ['seam', 'paint_seam']]
@@ -395,6 +396,16 @@ export async function write3MFProject(objects, settings, opts = {}) {
     files['Metadata/project_settings.config'] = strToU8(JSON.stringify(projectSettings, null, 4) + '\n')
   const sidecar = viewerSettingsSidecar(settings, projectSettings, plateSettings, plateCount, holed)
   if (sidecar) files[VIEWER_SETTINGS_MEMBER] = strToU8(JSON.stringify(sidecar, null, 2) + '\n')
+  if (settings?.printer_technology === 'CNC' || settings?.cnc_machine || settings?.cnc_setup || settings?.cnc_tools || settings?.cnc_ops) {
+    const cncPayload = {
+      schemaVersion: 1,
+      machine: settings?.cnc_machine ?? null,
+      setup: settings?.cnc_setup ?? null,
+      tools: settings?.cnc_tools ?? null,
+      ops: settings?.cnc_ops ?? null,
+    }
+    files[CNC_SETTINGS_MEMBER] = strToU8(JSON.stringify(cncPayload, null, 2) + '\n')
+  }
 
   const supportLines = []
   const drainLines = []

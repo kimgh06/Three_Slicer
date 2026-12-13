@@ -8,6 +8,7 @@ import { slaPreviewPayload } from '../core/sla_preview.js'
 import { resolveWorkerCount, threadsPerWorker, sliceOrder, makePlateRun, patchPlate, runSummary, PLATE_STATES, RUN_PROGRESS_INTERVAL_MS } from '../core/slice_pool.js'
 import { isTypedRefusal } from '../core/slice_errors.js'
 import { makeSL1 } from '../core/sl1_write.js'
+import { packageCncExport } from '../core/cnc_export.js'
 import { parseSl1, sl1DisplayAffine, sl1SettingsFrom } from '../core/sl1_read.js'
 import { makeSlaReconstructWorker, makeSlaSliceWorker, makeSl1EncodeWorker } from '../make_worker.js'
 import { makeSl1GpuRaster } from '../core/sl1_raster_gpu.js'
@@ -90,6 +91,7 @@ export function makePlateActions(deps) {
       setGcodeResult(null)
       apiRef.current?.setSlaPreview?.(null)
       apiRef.current?.setSlaRaster?.(null)
+      apiRef.current?.setCncOverlay?.(null)
       return
     }
     layersDataRef.current = r.layers
@@ -117,19 +119,57 @@ export function makePlateActions(deps) {
       toolpathRef.current = null; segDataRef.current = null
       setSegCount(r.stats.path_segments || 0); setRoleLegend([])
     }
-    apiRef.current?.onSliced()
+    if (r.cnc) {
+      apiRef.current?.showObjects?.()
+    } else {
+      apiRef.current?.onSliced()
+    }
+    if (r.cnc && r.stockBox) {
+      const off = plateOffsetsRef.current[idx] ?? { offX: 0, offZ: 0 }
+      apiRef.current?.setCncOverlay?.({
+        visible: true,
+        stockBox: r.stockBox,
+        wcsOrigin: r.wcsOrigin ?? null,
+        fixtures: r.cncRequest?.setup?.fixtures ?? [],
+        offX: off.offX,
+        offZ: off.offZ,
+      })
+    } else {
+      apiRef.current?.setCncOverlay?.(null)
+    }
     setCanvasMode('preview')
-    setStats(statsFromKernel(r.stats, r.throughput))
+    const mergedStats = { ...r.stats }
+    if (r.cnc) {
+      mergedStats.cnc = true
+      mergedStats.validationStatus = r.validationStatus
+    }
+    setStats(statsFromKernel(mergedStats, r.throughput))
     setOverBed(!!r.stats.over_bed); setLayerCount(n)
     // A resin result has no G-code; its export (.sl1) is built on click by exportPlateSl1 — see SliceBar.
     let exportable = r
     if (r.stats.sla) exportable = null
     setGcodeResult(exportable)
+    if (r.cnc && !r.valid && r.diagnostics?.length) {
+      const blocking = r.diagnostics.find(d => d.blocking) ?? r.diagnostics[0]
+      setSliceNotice?.(`CNC validation blocked export: ${blocking.code} — ${blocking.message}`)
+    }
   }
   // The plain .gcode of the result on screen, built on click. Building its Blob on every plate focus copied the
   //  whole G-code each time (33-203ms per switch on haaland.3mf) for a file that is rarely saved.
   async function exportPlainGcode(result) {
     if (!result) return
+    if (result.cnc) {
+      try {
+        const req = result.cncRequest ?? {}
+        const pkg = packageCncExport(result, req.setup, req.tools, req.machine)
+        let mime = 'text/plain'
+        if (pkg.kind === 'zip') mime = 'application/zip'
+        await download(pkg.bytes, pkg.filename, mime, onExport)
+      } catch (e) {
+        setError?.(String(e?.message ?? e))
+      }
+      return
+    }
     await download(await gcodeForExport(result, selectedPlateRef.current), `plate_${selectedPlateRef.current + 1}.gcode`, 'text/plain', onExport)
   }
   // Build and save the focused plate's SL1 archive. Built on demand — rasterizing hundreds of layer PNGs is
@@ -615,6 +655,11 @@ export function makePlateActions(deps) {
         if (r?.stats) log.info(`[vp-prof] kernel stages p1=${(r.stats.t_pass1_ms/1000).toFixed(1)}s surf=${(r.stats.t_surface_ms/1000).toFixed(1)}s sup=${(r.stats.t_support_ms/1000).toFixed(1)}s emit=${(r.stats.t_emit_ms/1000).toFixed(1)}s reuse=${params.reuse_stages}`)
         plateResultsRef.current[idx0] = r; refreshSlicedCount(); announceSlice(idx0, r); setSlicing(false); showPlateResult(idx0)
         clearError(); setDowngradeOffer(null)   // a lower rung of the ladder succeeded — do not leave the failed first attempt's banner up
+        if (r?.cnc && (!r.layers || !r.layers.length)) {
+          const firstDiag = r.diagnostics?.[0]
+          if (firstDiag) setError(`CNC toolpath generation produced no paths: ${firstDiag.code} — ${firstDiag.message}`)
+          else setError('CNC toolpath generation produced no paths')
+        }
         // The SLA support tree can fail while the slice itself stands — saying so beats a silently bare model.
         if (r?.stats?.support_error) setSliceNotice(`Support generation failed (${r.stats.support_error}) — the slice contains the model only`)
         if (economy) setSliceNotice('Memory pressure — finished in economy mode (no preview, G-code can still be downloaded)')

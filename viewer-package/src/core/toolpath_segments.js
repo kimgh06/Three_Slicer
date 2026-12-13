@@ -11,7 +11,10 @@
 // role and tool out of meta, never the raw enc — that decode happens here, once.
 import { TYPE_COLOR, TYPE_LABEL, packColor } from './toolpath_palette.js'
 import { DEFAULT_LAYER_HEIGHT, DEFAULT_LINE_WIDTH } from './viewer_defaults.js'
-import { STRIDE, ROLE, roleOf, toolOf } from './toolpath_encoding.js'
+import {
+  STRIDE, ROLE, roleOf, toolOf,
+  MAX_CNC_OP_INDEX, TOOLPATH_FORMAT_FFF, TOOLPATH_FORMAT_CNC,
+} from './toolpath_encoding.js'
 
 
 const packedTypeColor = {}
@@ -66,10 +69,17 @@ function linkJoins(position, hwa, vLayer, nSeg, heading, planarLength) {
  * comment, or a kernel result whose widths array is short. A zero-width bead is invisible, so "unknown"
  * must resolve to something drawable rather than to nothing.
  */
-export function buildSegmentData(layers, defaultLineWidth) {
+const CNC_LINE_SIZE = 0.35
+
+export function buildSegmentData(layers, defaultLineWidth, opts = {}) {
   const src = Array.isArray(layers) ? layers : []
+  const isCnc = Boolean(opts.cnc || opts.formatVersion === TOOLPATH_FORMAT_CNC)
+  const showRibbon = Boolean(opts.toolRibbon)
+  let formatVersion = TOOLPATH_FORMAT_FFF
+  if (isCnc) formatVersion = TOOLPATH_FORMAT_CNC
   const layerCount = src.length
-  const fallbackWidth = Number(defaultLineWidth) > 0 ? Number(defaultLineWidth) : DEFAULT_LINE_WIDTH
+  let fallbackWidth = DEFAULT_LINE_WIDTH
+  if (Number(defaultLineWidth) > 0) fallbackWidth = Number(defaultLineWidth)
   const heights = layerHeights(src)
 
   // ---- pass 1: counts, so every buffer is allocated once at its final size
@@ -95,7 +105,9 @@ export function buildSegmentData(layers, defaultLineWidth) {
   const hwa = new Float32Array(nV * 4)        // [height, width, joined heading (linkJoins), packed feature colour]
   const segIndex = new Uint32Array(nV * 2)    // [segment index, layer index]
   const vType = new Uint8Array(nV)
-  const vTool = new Uint8Array(nV)
+  let vTool
+  if (isCnc) vTool = new Uint16Array(nV)
+  else vTool = new Uint8Array(nV)
   const vWidth = new Float32Array(nV)
   const vHeight = new Float32Array(nV)
   const vLayer = new Int32Array(nV)
@@ -108,7 +120,7 @@ export function buildSegmentData(layers, defaultLineWidth) {
   const heading = new Float64Array(nSeg)
   const planarLength = new Float64Array(nSeg)
 
-  let hasNaN = false, maxAbs = 0
+  let hasNaN = false, maxAbs = 0, encodingOverflow = false
   let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity
 
   // ---- pass 2: fill
@@ -118,8 +130,12 @@ export function buildSegmentData(layers, defaultLineWidth) {
     const paths = pathsOf(layer)
     const count = segCountOf(layer)
     const widths = layer?.widths
-    const height = heights[li]
-    const halfHeight = height / 2
+    let height = heights[li]
+    let halfHeight = height / 2
+    if (isCnc) {
+      height = CNC_LINE_SIZE
+      halfHeight = 0
+    }
 
     // One endpoint of the extrusion being filled (segment `si`, role, tool, width, angle and colour below).
     //  The path z is the NOZZLE, and plastic is laid below it — so the bead centre sits half a layer height down,
@@ -150,6 +166,10 @@ export function buildSegmentData(layers, defaultLineWidth) {
       const enc = paths[o + 3] | 0
       role = roleOf(enc)
       tool = toolOf(enc)
+      if (isCnc && tool > MAX_CNC_OP_INDEX) {
+        encodingOverflow = true
+        tool = MAX_CNC_OP_INDEX
+      }
 
       if (!Number.isFinite(x0 + y0 + z0 + x1 + y1 + z1)) hasNaN = true
 
@@ -168,8 +188,12 @@ export function buildSegmentData(layers, defaultLineWidth) {
       }
 
       const rawWidth = widths ? Number(widths[s]) : NaN
-      width = fallbackWidth
-      if (Number.isFinite(rawWidth) && rawWidth > 0) width = rawWidth
+      if (isCnc && !showRibbon) {
+        width = CNC_LINE_SIZE
+      } else {
+        width = fallbackWidth
+        if (Number.isFinite(rawWidth) && rawWidth > 0) width = rawWidth
+      }
       const dx = x1 - x0, dy = y1 - y0
       angle = Math.atan2(dy, dx)
       const length = Math.hypot(dx, dy, z1 - z0)
@@ -194,7 +218,8 @@ export function buildSegmentData(layers, defaultLineWidth) {
     position, hwa, segIndex, nV, nSeg,
     layerSegPrefix, travelPos, travelPrefix, nTrav,
     movePos, moveKind, movePrefix,
-    layerCount, maxAbs, hasNaN, typeLengths, bbox,
+    layerCount, maxAbs, hasNaN, encodingOverflow, formatVersion, typeLengths, bbox,
+    cnc: isCnc,
     meta: { vType, vTool, vWidth, vHeight, vLayer },
   }
 }

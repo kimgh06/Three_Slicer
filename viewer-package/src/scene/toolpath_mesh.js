@@ -5,6 +5,7 @@
 // be consumed from a page that already has three loaded.
 import { SEG_VS, SEG_FS, packJoin } from '../core/toolpath_shaders.js'
 import { THEME } from '../core/theme.js'
+import { CNC_RAPID_COLOR } from '../core/toolpath_palette.js'
 import { LOD_LEVELS, baseLayerTop, decimateLayers, typicalLayerHeight, projectedPixels, chooseLevel } from '../core/toolpath_lod.js'
 import { moveCursor, topMoveLayer } from '../core/toolpath_segments.js'
 
@@ -154,7 +155,13 @@ export function makeToolpath(THREE, data) {
 
   const travGeometry = new THREE.BufferGeometry()
   travGeometry.setAttribute('position', new THREE.BufferAttribute(travelPos, 3))
-  const travMaterial = new THREE.LineBasicMaterial({ color: THEME.travel, transparent: true, opacity: 0.6 })
+  let travColor = THEME.travel
+  let travOpacity = 0.6
+  if (data.cnc) {
+    travColor = CNC_RAPID_COLOR
+    travOpacity = 0.78
+  }
+  const travMaterial = new THREE.LineBasicMaterial({ color: travColor, transparent: true, opacity: travOpacity })
   const travLines = new THREE.LineSegments(travGeometry, travMaterial)
   travLines.visible = false
   travLines.frustumCulled = false

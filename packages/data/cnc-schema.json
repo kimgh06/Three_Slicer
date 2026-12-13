@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "technology": "CNC",
+  "dialects": ["grbl", "linuxcnc"],
+  "toolTypes": ["flat", "ball", "bull", "vbit", "drill"],
+  "operationTypes": ["face", "profile", "pocket", "drill", "rough3d", "finishRaster", "finishWaterline"],
+  "entryModes": ["plunge", "ramp", "helix"],
+  "diagnostics": [
+    "CNC_INVALID_REGION",
+    "CNC_INVALID_MESH",
+    "CNC_TOOL_MISSING",
+    "CNC_STOCK_TOO_SMALL",
+    "CNC_DEPTH_EXCEEDS_FLUTE",
+    "CNC_ENTRY_UNSUPPORTED",
+    "CNC_UNREACHABLE_REGION",
+    "CNC_GOUGE",
+    "CNC_UNSAFE_TRANSFER",
+    "CNC_FIXTURE_COLLISION",
+    "CNC_OUT_OF_ENVELOPE",
+    "CNC_WCS_UNVERIFIED",
+    "CNC_UNSUPPORTED_COMMAND",
+    "CNC_ENCODING_OVERFLOW"
+  ],
+  "machine": {
+    "dialect": { "type": "enum", "values": ["grbl", "linuxcnc"], "default": "grbl" },
+    "units": { "type": "enum", "values": ["mm", "inch"], "default": "mm" },
+    "travelMin": { "type": "vec3", "default": [0, 0, -100] },
+    "travelMax": { "type": "vec3", "default": [300, 300, 0] },
+    "rapidRate": { "type": "number", "min": 1, "default": 3000 },
+    "maxFeed": { "type": "number", "min": 1, "default": 3000 },
+    "minRpm": { "type": "number", "min": 0, "default": 1000 },
+    "maxRpm": { "type": "number", "min": 0, "default": 24000 },
+    "supportsM6": { "type": "boolean", "default": false },
+    "toolChangeSeconds": { "type": "number", "min": 0, "default": 30 },
+    "spindleDwellSeconds": { "type": "number", "min": 0, "default": 1.5 },
+    "startGcode": { "type": "string", "default": "" },
+    "endGcode": { "type": "string", "default": "" }
+  },
+  "setup": {
+    "stockMode": { "type": "enum", "values": ["margin", "explicit"], "default": "margin" },
+    "stockMargin": { "type": "number", "min": 0, "default": 2 },
+    "stockMargins": { "type": "object", "default": { "left": 2, "right": 2, "front": 2, "back": 2, "top": 2, "bottom": 2 } },
+    "stockMaterial": { "type": "string", "default": "aluminum_6061" },
+    "wcsXY": { "type": "string", "default": "front-left" },
+    "wcsZFace": { "type": "enum", "values": ["top", "bottom"], "default": "top" },
+    "wcsMcsOffset": { "type": "vec3|null", "default": null },
+    "clearanceHeight": { "type": "number", "default": 10 },
+    "retractHeight": { "type": "number", "default": 5 },
+    "feedHeight": { "type": "number", "default": 2 },
+    "sacrificialDepth": { "type": "number", "min": 0, "default": 0 },
+    "tolerance": { "type": "number", "min": 0.001, "default": 0.02 },
+    "fixtures": { "type": "array", "default": [] }
+  },
+  "toolFields": [
+    "id", "number", "name", "type", "diameter", "fluteLength",
+    "exposedLength", "shankDiameter", "cornerRadius", "vAngle"
+  ],
+  "operationFieldsByType": {
+    "face": ["id", "enabled", "type", "toolId", "topHeight", "bottomHeight", "stepdown", "stepover", "feed", "plunge", "rpm", "axialAllowance", "tolerance"],
+    "profile": ["id", "enabled", "type", "toolId", "region", "side", "topHeight", "bottomHeight", "stepdown", "feed", "plunge", "rpm", "entryMode", "radialAllowance", "axialAllowance", "tabs", "tolerance"],
+    "pocket": ["id", "enabled", "type", "toolId", "region", "pattern", "topHeight", "bottomHeight", "stepdown", "stepover", "feed", "plunge", "rpm", "entryMode", "radialAllowance", "axialAllowance", "tolerance"],
+    "drill": ["id", "enabled", "type", "toolId", "region", "topHeight", "bottomHeight", "peckDepth", "plunge", "rpm"],
+    "rough3d": ["id", "enabled", "type", "toolId", "region", "topHeight", "bottomHeight", "stepdown", "stepover", "feed", "plunge", "rpm", "radialAllowance", "axialAllowance", "tolerance"],
+    "finishRaster": ["id", "enabled", "type", "toolId", "region", "topHeight", "bottomHeight", "stepover", "angle", "feed", "plunge", "rpm", "tolerance"],
+    "finishWaterline": ["id", "enabled", "type", "toolId", "region", "topHeight", "bottomHeight", "stepdown", "feed", "plunge", "rpm", "tolerance"]
+  }
+}

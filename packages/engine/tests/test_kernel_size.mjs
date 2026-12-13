@@ -5,7 +5,8 @@
 //  6,506,892 and 6,750,898). A legitimate growth raises the budget here, with the measurement beside it.
 import { readFileSync } from 'node:fs'
 
-const BUDGET_BYTES = { 'slicer_core': 6_000_000, 'slicer_core.mt': 6_250_000 }
+// CNC 2.5D/3D (OpenCAMLib cam_port + slice_cnc) added ~360 KB: measured st 6,109,880, mt 6,351,936 (~4% headroom).
+const BUDGET_BYTES = { 'slicer_core': 6_350_000, 'slicer_core.mt': 6_600_000 }
 const LEFTOVER_MARKERS = [
   ['Enable this option if machine has auxiliary part cooling fan', 'a PrintConfig tooltip: strip_ui_strings.pl no longer runs over PrintConfig.cpp'],
   ['DIRECT assertion failure', "nlopt's DIRECT algorithm is linked again: NLOPT_SRC lost its slim list or the stub"],

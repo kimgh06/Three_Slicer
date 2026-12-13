@@ -2,7 +2,10 @@ import { log } from '../core/log.js'
 import { effectiveSettings, plateTechnology } from '../core/plate_settings.js'
 import { statsFromKernel } from '../core/kernel_stats.js'
 import { useEffect, useRef, useState } from 'react'
-import { deriveKernelParams, deriveSlaParams, settingRaw, bedCenter, bedOrigin, partialSupport } from 'three-slicer-viewer/settings'
+import {
+  deriveKernelParams, deriveSlaParams, settingRaw, bedCenter, bedOrigin, partialSupport,
+  defaultCncMachine, defaultCncSetup, defaultCncTool, defaultCncOperation, serializeCncOperation,
+} from 'three-slicer-viewer/settings'
 import { asExported } from '../core/exported_preview.js'
 import { DEFAULT_BED, MAX_PAINT_EXTRUDERS } from '../core/viewer_defaults.js'
 import { towerFootprint, AUTO_GAP, AUTO_EDGE_MARGIN_MM } from '../core/tower_layout.js'
@@ -201,7 +204,7 @@ export function useSlicer(deps) {
   //  Either way the slice is then shown as the G-code it exports (core/exported_preview.js) — unless the worker did that
   //  itself (`exportedPreview` on the slice message; its result says so), which keeps the read-back off this thread.
   function assembleResult(result, a = streamAccumRef.current, paramsStr = null) {
-    if (result?.exportedPreview) return result
+    if (result?.exportedPreview || result?.cnc) return result
     if (result && result.stats && result.stats.streamed) {
       a = a || { layers: [], gcode: [] }
       // Spread first: fields beside the stream (the SLA solid meshes) must survive assembly.
@@ -272,7 +275,7 @@ export function useSlicer(deps) {
         try { workerRef.current?.terminate() } catch {} ; workerRef.current = null   // force-terminate the stalled worker
         reject(new Error(`watchdog: no progress for ${ms}ms — assuming memory pressure`))
       }, ms) }
-      pendingSliceRef.current = { resolve, reject, kick, stop, note, sla: cmd === 'sla', paramsStr }
+      pendingSliceRef.current = { resolve, reject, kick, stop, note, sla: cmd === 'sla' || cmd === 'cnc', paramsStr }
       kick()
       const message = { stl: buf, params: paramsStr, stall }
       if (cmd) message.cmd = cmd
@@ -283,7 +286,7 @@ export function useSlicer(deps) {
       if (!cmd && deferPreviewRef.current) message.deferPreview = true
       if (threadLimitRef.current > 0) message.threads = threadLimitRef.current   // this worker's share of the cores in a pool run
       getWorker().postMessage(message)
-      if (cmd !== 'sla') startP1Poll()   // real PASS1 progress (0 -> 35%) — a no-op when SAB is unsupported (st); SLA reports linearly itself
+      if (cmd !== 'sla' && cmd !== 'cnc') startP1Poll()   // real PASS1 progress (0 -> 35%) — a no-op when SAB is unsupported (st); SLA/CNC report linearly themselves
     })
   }
   function recreateWorker() { try { workerRef.current?.terminate() } catch {} ; workerRef.current = null; getWorker() }
@@ -383,7 +386,7 @@ export function useSlicer(deps) {
       if (typeof window !== 'undefined' && window.__vpPoolFail > 0) { window.__vpPoolFail--; reject(new Error('Worker terminated (likely out of memory): test hook')); return }
       if (!wk) spawn()
       accum = { layers: [], gcode: [] }; rate = null; lastD = 0; lastT = 0; onRate?.(0)
-      pending = { resolve, reject, sla: cmd === 'sla', paramsStr }
+      pending = { resolve, reject, sla: cmd === 'sla' || cmd === 'cnc', paramsStr }
       kick()
       const message = { stl: buf, params: paramsStr }
       if (cmd) message.cmd = cmd
@@ -394,7 +397,7 @@ export function useSlicer(deps) {
       if (!cmd && ctx.deferPreview) message.deferPreview = true
       if (ctx.threads > 0) message.threads = ctx.threads
       wk.postMessage(message)
-      if (cmd !== 'sla') {   // the two SAB bands between progress messages, as the selector path polls them
+      if (cmd !== 'sla' && cmd !== 'cnc') {   // the two SAB bands between progress messages, as the selector path polls them
         stopPoll()
         poll = setInterval(() => {
           if (!sab || !pending) return
@@ -589,6 +592,21 @@ export function useSlicer(deps) {
     //  derived params ride on the result so the SL1 writer rasterizes with the values this slice actually used.
     //  PER-PLATE technology: each merge routes by its own plate's effective map, so an SLA-override plate goes
     //  to slice_sla while its FFF neighbours take the kernel — the mixed-technology stage's core switch.
+    if (plateTechnology(settings, plateSettings, merged.plate) === 'CNC') {
+      const eff = effectiveSettings(settings, plateSettings, merged.plate)
+      const machine = eff.cnc_machine ?? defaultCncMachine()
+      const setup = eff.cnc_setup ?? defaultCncSetup()
+      const tools = eff.cnc_tools ?? [defaultCncTool()]
+      const rawOps = eff.cnc_ops ?? [defaultCncOperation('profile', tools[0].id, 'op_1')]
+      const ops = rawOps.map(serializeCncOperation).filter(Boolean)
+      if (!ops.some(op => op.enabled !== false)) {
+        throw new Error('No enabled CNC operations — add or enable an operation in the Operations card')
+      }
+      const cncRequest = { machine, setup, tools, ops }
+      if (!ctx && typeof window !== 'undefined') window.__vpParams = cncRequest
+      const r = await (ctx ?? selectorCtx).sliceOne(merged.buf, JSON.stringify(cncRequest), 'cnc')
+      return { r: { ...r, cnc: true, cncRequest }, params: cncRequest }
+    }
     if (plateTechnology(settings, plateSettings, merged.plate) === 'SLA') {
       const slaParams = deriveSlaParams(effectiveSettings(settings, plateSettings, merged.plate))
       if (!ctx && typeof window !== 'undefined') window.__vpParams = slaParams   // dev/test aid, same as the FFF path

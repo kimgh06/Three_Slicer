@@ -22,6 +22,29 @@ function filamentLabel(types, ids, index) {
 
 export default function StatsCard({ stats, overBed, overBedText, overBedModel = true, extruderColors, filamentTypes, filamentIds }) {
   if (!stats) return null
+  if (stats.cnc || stats.cut_length_mm !== undefined) {
+    const te = stats.timeEstimate ?? null
+    return (
+      <>
+        <div><b>{stats.operations ?? stats.layers ?? 0}</b> operations · <b>{stats.segments ?? stats.path_segments ?? 0}</b> segments</div>
+        <div data-testid="cnc-cut-length">Cut <b>{(stats.cut_length_mm ?? 0).toFixed(1)}</b> mm</div>
+        {Number.isFinite(stats.rapid_length_mm) && (
+          <div data-testid="cnc-rapid-length">Rapid <b>{stats.rapid_length_mm.toFixed(1)}</b> mm</div>
+        )}
+        {Number.isFinite(stats.tool_changes) && (
+          <div data-testid="cnc-tool-changes">Tool changes <b>{stats.tool_changes}</b></div>
+        )}
+        {stats.validationStatus && (
+          <div data-testid="cnc-validation-status">Validation <b>{stats.validationStatus}</b></div>
+        )}
+        {te && Number.isFinite(te.total_seconds) && te.total_seconds > 0 && (
+          <div data-testid="cnc-time" title={te.disclaimer ?? ''}>
+            ⏱ Est. machining <b>{hms(te.total_seconds)}</b>
+          </div>
+        )}
+      </>
+    )
+  }
   // A per-tool split only says anything once a second tool actually extrudes: on a single-material print it would
   //  restate the total on its own line. So the breakdown appears only when two or more tools used filament, and
   //  the total line above stays exactly what it has always been in every other case.

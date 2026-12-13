@@ -10,7 +10,7 @@ export default function SliceBar({
   // Plate-parallel slicing: the run map (core/slice_pool.js) while an all-plates run is on, the worker-count knob
   //  and what Auto resolves to.
   plateRun = null, workers = 0, autoWorkers = 1, maxWorkers = 1, memoryWorkers = Infinity,
-  slaResult = false, slaTech = false, onExportSl1 = null, exporting = null, sl1Ready = null, onExportGcode3mf = null, onExportPlateGcode3mf = null,
+  slaResult = false, slaTech = false, cncTech = false, onExportSl1 = null, exporting = null, sl1Ready = null, onExportGcode3mf = null, onExportPlateGcode3mf = null,
   // GPU acceleration of the polygon booleans (core/gpu_acceleration.js): the settings map's raw `gpu_acceleration` value.
   //  onSetting(key, value) writes a viewer knob (`slice_workers`, `gpu_acceleration`) into the host's settings map.
   gpuSetting = null, onSetting,
@@ -18,7 +18,8 @@ export default function SliceBar({
   const plates = plateCount > 1
   let sliceTitle = 'Slice the current plate (Ctrl+R)'
   let sliceLabel = 'Slice'
-  if (plates) sliceLabel = `Slice plate ${selectedPlate + 1}`
+  if (cncTech) sliceLabel = 'Generate toolpaths'
+  else if (plates) sliceLabel = `Slice plate ${selectedPlate + 1}`
   // The kernel is still downloading (the worker's 'kernelLoad'): a slice clicked now waits for it, so the button says how far.
   if (kernelLoad !== null && kernelLoad < 1) {
     sliceTitle = 'The slicing engine is still downloading; a slice started now begins once it has loaded'

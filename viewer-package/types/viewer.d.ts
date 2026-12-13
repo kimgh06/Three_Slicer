@@ -205,6 +205,8 @@ export type ViewportPanel =
   | 'towerCard'
   /** The resin (SLA) card. Takes the filament card's place when the printer profile declares SLA. */
   | 'resinCard'
+  /** The CNC cards, shown when printer_technology is CNC. */
+  | 'stockCard' | 'toolCard' | 'operationsCard'
 
 /** Value changes reported through {@link ViewportProps.onEvent}. Not fired for the initial values. */
 export type ViewportEvent =

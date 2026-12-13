@@ -54,7 +54,7 @@ export function makeToolpathView(deps) {
     group.position.set(off.offX || 0, 0, off.offZ || 0)
     group.add(ctl.mesh); group.add(ctl.travLines)
     let impostor = null
-    if (seg.bbox) {
+    if (seg.bbox && !isCnc) {
       const localBox = new THREE.Box3(new THREE.Vector3(...seg.bbox.min), new THREE.Vector3(...seg.bbox.max))
       impostor = createToolpathImpostor(THREE, { sourceMesh: ctl.mesh, localBox })
       group.add(impostor.mesh)

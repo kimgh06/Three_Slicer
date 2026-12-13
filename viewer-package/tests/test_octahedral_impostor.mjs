@@ -3,7 +3,7 @@
 import assert from 'node:assert'
 import {
   IMPOSTOR_GRID, IMPOSTOR_STRIPS,
-  hemiOctEncode, hemiOctDecode, cellIndexForDir, extractStripBounds, stripAreaRatio,
+  hemiOctEncode, hemiOctDecode, cellIndexForDir, blendCellsForDir, extractStripBounds, stripAreaRatio,
 } from '../src/core/octahedral.js'
 
 let failures = 0
@@ -30,7 +30,31 @@ for (let gy = 0; gy < IMPOSTOR_GRID; gy++) {
     if (err > maxErr) maxErr = err
   }
 }
-check('roundtrip error < 0.02 across 8x8 hemisphere grid', maxErr < 0.02, `maxErr=${maxErr.toFixed(4)}`)
+check('roundtrip error < 0.02 across hemisphere grid', maxErr < 0.02, `maxErr=${maxErr.toFixed(4)}`)
+
+console.log('\n[octahedral: blendCellsForDir barycentric weights sum to 1 and stay in bounds]')
+{
+  let valid = true
+  for (let deg = 0; deg < 360; deg += 15) {
+    const az = deg * Math.PI / 180
+    for (const elevDeg of [5, 35, 70, 89]) {
+      const elev = elevDeg * Math.PI / 180
+      const dx = Math.cos(elev) * Math.cos(az)
+      const dy = Math.sin(elev)
+      const dz = Math.cos(elev) * Math.sin(az)
+      const { cells } = blendCellsForDir(dx, dy, dz, IMPOSTOR_GRID)
+      if (cells.length !== 3) valid = false
+      let sumW = 0
+      for (const c of cells) {
+        if (c.gx < 0 || c.gx >= IMPOSTOR_GRID || c.gy < 0 || c.gy >= IMPOSTOR_GRID) valid = false
+        if (c.weight < -1e-6 || c.weight > 1 + 1e-6) valid = false
+        sumW += c.weight
+      }
+      if (Math.abs(sumW - 1) > 1e-6) valid = false
+    }
+  }
+  check('3-cell barycentric weights are non-negative, in-bounds, and sum to 1', valid)
+}
 
 console.log('\n[octahedral: cellIndexForDir stays in bounds even below horizon]')
 let allInBounds = true

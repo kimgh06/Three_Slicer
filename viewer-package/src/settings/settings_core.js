@@ -689,7 +689,9 @@ export function deriveKernelParams(settings, opts) {
 //  path runs. The schema already carries the key (inherited from the upstream lineage), so an imported preset
 //  that names a resin printer routes itself.
 export function printerTechnology(settings) {
-  if (String(settingRaw(settings, 'printer_technology') ?? 'FFF').toUpperCase() === 'SLA') return 'SLA'
+  const raw = String(settingRaw(settings, 'printer_technology') ?? 'FFF').toUpperCase()
+  if (raw === 'SLA') return 'SLA'
+  if (raw === 'CNC') return 'CNC'
   return 'FFF'
 }
 

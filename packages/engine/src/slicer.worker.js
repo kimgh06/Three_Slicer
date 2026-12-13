@@ -345,6 +345,27 @@ const handleMessage = async (e) => {
     // SLA slicing runs in the WASM kernel (slice_sla — contours + generated supports, C++ Clipper speed), through
     //  the same layer-sink streaming a kernel slice uses. The pure-JS contour slicer (sla_core.js) stays as the
     //  fallback for a loaded kernel that predates the binding — it produces the same stream, minus the supports.
+    if (d.cmd === 'cnc') {
+      const params = paramsText(d.params)
+      if (!modPromise) modPromise = loadCore()
+      const Kernel = await modPromise
+      applyThreadLimit(Kernel, d)
+      if (!Kernel.slice_cnc) {
+        reply({ type: 'error', error: 'CNC kernel binding (slice_cnc) is not available' })
+        return
+      }
+      const onProgress = (frac) => reply({ type: 'progress', done: Math.round(Number(frac) * 100), total: 100 })
+      const started = performance.now()
+      const r = Kernel.slice_cnc(new Uint8Array(d.stl), params, onProgress)
+      if (r && r.error) { reply({ type: 'error', error: String(r.error) }); return }
+      const transfer = []
+      for (const layer of r.layers ?? []) {
+        if (layer.paths?.buffer) transfer.push(layer.paths.buffer)
+        if (layer.widths?.buffer) transfer.push(layer.widths.buffer)
+      }
+      reply({ type: 'done', result: withSliceThroughput({ ...r, cnc: true }, performance.now() - started) }, transfer)
+      return
+    }
     if (d.cmd === 'sla') {
       const params = paramsText(d.params)
       if (!modPromise) modPromise = loadCore()

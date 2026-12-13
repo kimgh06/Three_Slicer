@@ -1891,6 +1891,28 @@ for (const [name, stl, caseParams] of tagCases) {
 // Reordering a layer's paths must not drop paths. Upstream's check removed a whole collection whenever its first or last
 //  child had no endpoints, so every path in it was lost: on a 3M-facet tree-slim model 64.6 mm of support toolpaths over
 //  three layers, one of them a 37 mm outline of a whole support island (ShortestPath.cpp remove_entities_without_endpoints).
+console.log('\n[bridge layer]')
+{
+  // The table's cap overhangs its column, so the cap's first layer is bridge and sparse infill belongs over the column
+  //  only. Sparse used to be taken from solid after the bridge was split out of it, so it covered the bridge as well
+  //  and printed over air (measured: 121 mm of sparse beside 727 mm of bridge, 39 mm of it outside the column).
+  const BRIDGE_ROLE = 9
+  const COLUMN_MIN_MM = 7                  // tableTriangles: the column spans x, y 7..13
+  const COLUMN_MAX_MM = 13
+  const EDGE_MM = 0.5                      // a line along the column's edge is still over the column
+  const result = Module.slice(new Uint8Array(makeTableSTL()), JSON.stringify(params), () => {})
+  const bridgeLayer = result.layers.find(layer => countByType(layer.paths)[BRIDGE_ROLE] > 0)
+  let sparseOverAir = 0
+  for (let i = 0; i < bridgeLayer.paths.length; i += 8) {
+    if (ROLE_OF(bridgeLayer.paths[i + 3]) !== SPARSE_ROLE) continue
+    const midX = (bridgeLayer.paths[i] + bridgeLayer.paths[i + 4]) / 2
+    const midY = (bridgeLayer.paths[i + 1] + bridgeLayer.paths[i + 5]) / 2
+    const overColumn = [midX, midY].every(value => value > COLUMN_MIN_MM - EDGE_MM && value < COLUMN_MAX_MM + EDGE_MM)
+    if (!overColumn) sparseOverAir += Math.hypot(bridgeLayer.paths[i + 4] - bridgeLayer.paths[i], bridgeLayer.paths[i + 5] - bridgeLayer.paths[i + 1])
+  }
+  ok(bridgeLayer && sparseOverAir === 0, `no sparse infill under the bridge on its layer (${sparseOverAir.toFixed(1)} mm outside the column)`)
+}
+
 console.log('\n[path reordering]')
 {
   const kept = Module.chain_reorder_kept_length()
