@@ -51,6 +51,12 @@ const REQUIRED_TESTIDS = [
   'cnc-op-preset-',
   'cnc-cut-length',
   'cnc-validation-status',
+  'mode-simulate',
+  'cnc-sim-bar',
+  'cnc-sim-panel',
+  'cnc-preview-gcode',
+  'cnc-calc-toggle',
+  'cnc-op-dup-',
   'support-toggle',
 ]
 for (const id of REQUIRED_TESTIDS) {

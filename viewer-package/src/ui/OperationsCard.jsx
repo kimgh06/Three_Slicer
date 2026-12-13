@@ -55,6 +55,15 @@ export default function OperationsCard({ settings, setSettings, activeOpId, onSe
   const removeOp = (idx) => {
     setOps(ops.filter((_, i) => i !== idx))
   }
+  const dupOp = (idx) => {
+    const src = ops[idx]
+    if (!src) return
+    const cloned = { ...src, id: `op_${Date.now()}_${idx}` }
+    if (Array.isArray(src.tabs)) cloned.tabs = src.tabs.slice()
+    const copy = ops.slice()
+    copy.splice(idx + 1, 0, cloned)
+    setOps(copy)
+  }
 
   return (
     <Section
@@ -94,6 +103,7 @@ export default function OperationsCard({ settings, setSettings, activeOpId, onSe
               </select>
               <button type="button" onClick={() => moveOp(idx, -1)} disabled={idx === 0}>↑</button>
               <button type="button" onClick={() => moveOp(idx, 1)} disabled={idx === ops.length - 1}>↓</button>
+              <button type="button" data-testid={`cnc-op-dup-${idx}`} onClick={() => dupOp(idx)} title="Duplicate operation">⎘</button>
               <button type="button" onClick={() => removeOp(idx)}>x</button>
             </Field>
             <Field label="Tool">
@@ -153,6 +163,26 @@ export default function OperationsCard({ settings, setSettings, activeOpId, onSe
                     <option value="outside">outside</option>
                     <option value="inside">inside</option>
                   </select>
+                </Field>
+                <Field label="Cut mode">
+                  <select value={op.cutMode ?? 'climb'} onChange={e => updateOp(idx, { cutMode: e.target.value })}>
+                    <option value="climb">climb</option>
+                    <option value="conventional">conventional</option>
+                  </select>
+                </Field>
+                <Field label="Lead R (mm)">
+                  <NumberField
+                    value={op.leadRadius ?? 0}
+                    step={0.5}
+                    onCommit={v => updateOp(idx, { leadRadius: Math.max(0, v) })}
+                  />
+                </Field>
+                <Field label="Spring pass" as="label">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(op.finishPass)}
+                    onChange={e => updateOp(idx, { finishPass: e.target.checked })}
+                  />
                 </Field>
                 <Field label="Auto tabs">
                   <NumberField

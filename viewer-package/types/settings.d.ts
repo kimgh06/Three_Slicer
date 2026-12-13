@@ -209,7 +209,7 @@ export const CNC_OP_TYPES: readonly ['face', 'profile', 'pocket', 'drill', 'roug
 export const CNC_MATERIALS: readonly Readonly<{ id: string; label: string }>[]
 
 export interface CncMachineSettings {
-  dialect: 'grbl' | 'linuxcnc'
+  dialect: 'grbl' | 'grblhal' | 'linuxcnc'
   units: 'mm' | 'in'
   travelMin: [number, number, number]
   travelMax: [number, number, number]
@@ -229,6 +229,8 @@ export interface CncSetupSettings {
   stockMargin: number
   stockMargins: { left: number; right: number; front: number; back: number; top: number; bottom: number }
   stockMaterial: string
+  stockOpacity?: number
+  showStock?: boolean
   wcsXY: string
   wcsZFace: 'top' | 'bottom'
   wcsMcsOffset: [number, number, number] | null
@@ -249,6 +251,9 @@ export interface CncTool {
   fluteLength: number
   exposedLength: number
   shankDiameter: number
+  flutes?: number
+  holderDiameter?: number
+  holderLength?: number
   cornerRadius?: number
   vAngle?: number
 }
@@ -289,3 +294,7 @@ export function serializeCncOperation(op: CncOperation | null | undefined): Part
 export function cncOperationDependencyKeys(ops: CncOperation[], setup: CncSetupSettings, tools: CncTool[], machine: CncMachineSettings, meshRevision?: string): string[]
 export function cncFeedsPreset(materialId: string, tool?: Partial<CncTool> | null): { rpm: number; feed: number; plunge: number; stepdown: number; stepover: number }
 export function cncDiagnosticHint(code: string): string
+export const DEFAULT_VC_BY_MATERIAL: Readonly<Record<string, number>>
+export function computeCncFeeds(opts: { diameter?: number; flutes?: number; vc?: number; fz?: number }): { rpm: number; feed: number }
+export function serializeToolLibrary(tools: CncTool[]): string
+export function parseToolLibrary(jsonText: string): CncTool[]

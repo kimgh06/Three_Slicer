@@ -184,4 +184,122 @@ for (let i = 0; i < rHelix.layers[0].paths.length; i += 8) {
 }
 assert.ok(helixLeadCount >= 16, `helix entry emits helical CNC_ROLE_LEAD spiral (${helixLeadCount})`)
 
+// 6. grblhal dialect: emits (Dialect: grblHAL) header and honors supportsM6 without G43
+const grblHalM6 = {
+  ...baseReq,
+  machine: { ...baseReq.machine, dialect: 'grblhal', supportsM6: true },
+}
+const rHalM6 = Module.slice_cnc(boxStl, JSON.stringify(grblHalM6), () => {})
+assert.strictEqual(rHalM6.valid, true)
+assert.strictEqual(rHalM6.files.length, 1, 'grblhal with supportsM6=true writes 1 combined file')
+assert.ok(rHalM6.gcode.includes('(Dialect: grblHAL)'), 'grblhal emits dialect header')
+assert.ok(rHalM6.gcode.includes('T1 M6') && rHalM6.gcode.includes('T2 M6'), 'grblhal with supportsM6 emits M6')
+assert.ok(!rHalM6.gcode.includes('G43'), 'grblhal does not emit LinuxCNC G43')
+
+const grblHalNoM6 = {
+  ...baseReq,
+  machine: { ...baseReq.machine, dialect: 'grblhal', supportsM6: false },
+}
+const rHalNoM6 = Module.slice_cnc(boxStl, JSON.stringify(grblHalNoM6), () => {})
+assert.strictEqual(rHalNoM6.valid, true)
+assert.strictEqual(rHalNoM6.files.length, 2, 'grblhal with supportsM6=false splits per-tool files')
+assert.ok(rHalNoM6.files[0].gcode.includes('(Dialect: grblHAL)'))
+assert.ok(!rHalNoM6.gcode.includes('M6'))
+
+// 7. CONT-05 / CONT-06: climb vs conventional winding and explicit direction:'cw' override
+function signedCutArea(paths) {
+  let area = 0
+  for (let i = 0; i < paths.length; i += 8) {
+    if ((paths[i + 3] & 15) === 12) {
+      const x0 = paths[i]
+      const y0 = paths[i + 1]
+      const x1 = paths[i + 4]
+      const y1 = paths[i + 5]
+      area += x0 * y1 - x1 * y0
+    }
+  }
+  return area * 0.5
+}
+
+const climbOutReq = {
+  ...baseReq,
+  ops: [{ id: 'p_climb', enabled: true, type: 'profile', toolId: 't1', side: 'outside', cutMode: 'climb', topHeight: 0, bottomHeight: -2, stepdown: 2, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rClimbOut = Module.slice_cnc(boxStl, JSON.stringify(climbOutReq), () => {})
+assert.strictEqual(rClimbOut.valid, true)
+assert.ok(signedCutArea(rClimbOut.layers[0].paths) < 0, 'outside + climb is CW (negative signed area)')
+
+const convOutReq = {
+  ...baseReq,
+  ops: [{ id: 'p_conv', enabled: true, type: 'profile', toolId: 't1', side: 'outside', cutMode: 'conventional', topHeight: 0, bottomHeight: -2, stepdown: 2, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rConvOut = Module.slice_cnc(boxStl, JSON.stringify(convOutReq), () => {})
+assert.strictEqual(rConvOut.valid, true)
+assert.ok(signedCutArea(rConvOut.layers[0].paths) > 0, 'outside + conventional is CCW (positive signed area)')
+
+const cwOverrideReq = {
+  ...baseReq,
+  ops: [{ id: 'p_cw', enabled: true, type: 'profile', toolId: 't1', side: 'outside', cutMode: 'conventional', direction: 'cw', topHeight: 0, bottomHeight: -2, stepdown: 2, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rCwOverride = Module.slice_cnc(boxStl, JSON.stringify(cwOverrideReq), () => {})
+assert.strictEqual(rCwOverride.valid, true)
+assert.ok(signedCutArea(rCwOverride.layers[0].paths) < 0, 'explicit direction=cw overrides conventional CCW')
+
+// 8. finishPass adds spring pass at bottomHeight with 0 radialAllowance
+const noFinReq = {
+  ...baseReq,
+  ops: [{ id: 'p_nofin', enabled: true, type: 'profile', toolId: 't1', side: 'outside', radialAllowance: 0.5, finishPass: false, topHeight: 0, bottomHeight: -2, stepdown: 2, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const finReq = {
+  ...baseReq,
+  ops: [{ id: 'p_fin', enabled: true, type: 'profile', toolId: 't1', side: 'outside', radialAllowance: 0.5, finishPass: true, topHeight: 0, bottomHeight: -2, stepdown: 2, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rNoFin = Module.slice_cnc(boxStl, JSON.stringify(noFinReq), () => {})
+const rFin = Module.slice_cnc(boxStl, JSON.stringify(finReq), () => {})
+assert.strictEqual(rFin.valid, true)
+assert.ok(rFin.stats.cut_length_mm > rNoFin.stats.cut_length_mm + 50, 'finishPass adds full spring pass at bottom Z')
+
+// 9. leadRadius emits tangent arc lead-in and lead-out moves in CNC_ROLE_LEAD
+const leadReq = {
+  ...baseReq,
+  ops: [{ id: 'p_lead', enabled: true, type: 'profile', toolId: 't1', side: 'outside', leadRadius: 2.0, topHeight: 0, bottomHeight: -2, stepdown: 2, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rLead = Module.slice_cnc(boxStl, JSON.stringify(leadReq), () => {})
+assert.strictEqual(rLead.valid, true)
+let leadArcCount = 0
+for (let i = 0; i < rLead.layers[0].paths.length; i += 8) {
+  if ((rLead.layers[0].paths[i + 3] & 15) === 14) leadArcCount++
+}
+assert.ok(leadArcCount >= 12, `leadRadius emits lead-in + lead-out CNC_ROLE_LEAD segments (${leadArcCount})`)
+
+// 10. COL-11 / COL-12: CNC_WORKHOLDING_UNVERIFIED on through-cut without tabs/fixtures/sacrificialDepth
+assert.ok(rAuto.diagnostics.some(d => d.code === 'CNC_WORKHOLDING_UNVERIFIED' && d.blocking === false), 'through-cut without workholding emits non-blocking CNC_WORKHOLDING_UNVERIFIED')
+
+const throughWithTabs = {
+  ...baseReq,
+  ops: [{ id: 'p_tabbed', enabled: true, type: 'profile', toolId: 't1', side: 'outside', autoTabCount: 2, topHeight: 0, bottomHeight: -14, stepdown: 7, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rTabbed = Module.slice_cnc(boxStl, JSON.stringify(throughWithTabs), () => {})
+assert.strictEqual(rTabbed.valid, true)
+assert.ok(!rTabbed.diagnostics.some(d => d.code === 'CNC_WORKHOLDING_UNVERIFIED'), 'through-cut with autoTabCount suppresses CNC_WORKHOLDING_UNVERIFIED')
+
+// 11. COL-03 / COL-04: CNC_HOLDER_COLLISION and CNC_SHANK_COLLISION
+const holderColReq = {
+  ...baseReq,
+  tools: [{ id: 't_short', number: 1, type: 'flat', diameter: 4, fluteLength: 15, exposedLength: 10, holderDiameter: 25, holderLength: 25 }],
+  ops: [{ id: 'p_hold', enabled: true, type: 'profile', toolId: 't_short', side: 'outside', topHeight: 0, bottomHeight: -12, stepdown: 6, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rHold = Module.slice_cnc(boxStl, JSON.stringify(holderColReq), () => {})
+assert.strictEqual(rHold.valid, false)
+assert.ok(rHold.diagnostics.some(d => d.code === 'CNC_HOLDER_COLLISION' && d.blocking === true))
+
+const shankColReq = {
+  ...baseReq,
+  tools: [{ id: 't_shank', number: 1, type: 'flat', diameter: 4, shankDiameter: 6, fluteLength: 5, exposedLength: 30 }],
+  ops: [{ id: 'p_shank', enabled: true, type: 'profile', toolId: 't_shank', side: 'outside', topHeight: 0, bottomHeight: -8, stepdown: 4, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rShank = Module.slice_cnc(boxStl, JSON.stringify(shankColReq), () => {})
+assert.strictEqual(rShank.valid, false)
+assert.ok(rShank.diagnostics.some(d => d.code === 'CNC_SHANK_COLLISION' && d.blocking === true))
+
 console.log('test_cnc_25d: ALL OK')

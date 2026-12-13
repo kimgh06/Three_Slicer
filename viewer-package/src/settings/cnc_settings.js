@@ -9,7 +9,7 @@ export const CNC_OP_TYPES = Object.freeze([
 
 const OP_FIELDS = {
   face: ['id', 'enabled', 'type', 'toolId', 'topHeight', 'bottomHeight', 'stepdown', 'stepover', 'feed', 'plunge', 'rpm', 'axialAllowance', 'tolerance'],
-  profile: ['id', 'enabled', 'type', 'toolId', 'region', 'side', 'topHeight', 'bottomHeight', 'stepdown', 'feed', 'plunge', 'rpm', 'entryMode', 'radialAllowance', 'axialAllowance', 'tabs', 'autoTabCount', 'autoTabWidth', 'autoTabHeight', 'tolerance'],
+  profile: ['id', 'enabled', 'type', 'toolId', 'region', 'side', 'direction', 'cutMode', 'finishPass', 'leadRadius', 'topHeight', 'bottomHeight', 'stepdown', 'feed', 'plunge', 'rpm', 'entryMode', 'radialAllowance', 'axialAllowance', 'tabs', 'autoTabCount', 'autoTabWidth', 'autoTabHeight', 'tolerance'],
   pocket: ['id', 'enabled', 'type', 'toolId', 'region', 'pattern', 'topHeight', 'bottomHeight', 'stepdown', 'stepover', 'feed', 'plunge', 'rpm', 'entryMode', 'radialAllowance', 'axialAllowance', 'tolerance'],
   drill: ['id', 'enabled', 'type', 'toolId', 'region', 'topHeight', 'bottomHeight', 'peckDepth', 'plunge', 'rpm'],
   rough3d: ['id', 'enabled', 'type', 'toolId', 'region', 'topHeight', 'bottomHeight', 'stepdown', 'stepover', 'feed', 'plunge', 'rpm', 'radialAllowance', 'axialAllowance', 'tolerance'],
@@ -58,6 +58,8 @@ export function defaultCncSetup() {
     retractHeight: 5,
     feedHeight: 2,
     sacrificialDepth: 0,
+    stockOpacity: 0.2,
+    showStock: true,
     tolerance: 0.02,
     fixtures: [],
   }
@@ -70,9 +72,12 @@ export function defaultCncTool(overrides = {}) {
     name: overrides.name ?? '6mm Flat End Mill',
     type: overrides.type ?? 'flat',
     diameter: overrides.diameter ?? 6,
+    flutes: overrides.flutes ?? 2,
     fluteLength: overrides.fluteLength ?? 20,
     exposedLength: overrides.exposedLength ?? 32,
     shankDiameter: overrides.shankDiameter ?? 6,
+    holderDiameter: overrides.holderDiameter ?? 20,
+    holderLength: overrides.holderLength ?? 25,
     cornerRadius: overrides.cornerRadius ?? 0,
     vAngle: overrides.vAngle ?? 90,
   }

@@ -190,6 +190,7 @@ export default function PrinterCard({ catalog, bedWidth, bedDepth, nozzleDia, pl
               data-testid="cnc-dialect"
             >
               <option value="grbl">GRBL 1.1</option>
+              <option value="grblhal">grblHAL</option>
               <option value="linuxcnc">LinuxCNC</option>
             </select>
           </Field>

@@ -14,7 +14,7 @@ import { setLogging } from './core/log.js'
 import { useStateRef } from './hooks/use_state_ref.js'
 import { useHostEvents } from './hooks/use_host_events.js'
 import { useInjection, useImportedGcode } from './hooks/use_injection.js'
-import { useMoveScrub } from './hooks/use_move_scrub.js'; import { useCncViewport } from './hooks/use_cnc_viewport.js'
+import { useMoveScrub } from './hooks/use_move_scrub.js'; import { useCncViewport } from './scene/use_cnc_viewport.js'
 import { useViewportHistory, undoRedoDirection } from './hooks/use_viewport_history.js'
 import { useThreeScene } from './scene/use_three_scene.js'
 import {
@@ -34,7 +34,7 @@ import { objectRows } from './core/object_rows.js'
 import {
   TopBar, MenuBar, StatusBar, GizmoRail, Section, ToolPanel, FineAdjustPanel, ObjectToolbar, ContextMenu, HelpOverlay, PaintPanel, MaterialPaintPanel, PlateBar,
   PreviewControls, StatsCard, PrinterCard, ProcessCard, FilamentCard, ResinCard, ObjectList, SliceBar, SliceError, TowerCard, writeTowerPosition,
-  StockCard, ToolCard, OperationsCard,
+  StockCard, ToolCard, OperationsCard, CncSimBar, CncSimPanel, GcodePreviewModal,
 } from './ui/index.js'
 import { DEFAULT_BED, DEFAULT_LINE_WIDTH } from './core/viewer_defaults.js'
 import { THEME_CSS } from './core/theme.js'
@@ -371,9 +371,10 @@ export default function Viewport({
     canvasModeRef.current = canvasMode
     const t = three.current; if (!t.toolpathGroup) return
     const preview = canvasMode === 'preview'
-    t.toolpathGroup.visible = preview
-    if (t.objectsGroup) t.objectsGroup.visible = (!preview || tech === 'CNC') && objectsRef.current.length > 0
-    if (preview) {                                   // Preview: force gizmo/painting off
+    const simulate = canvasMode === 'simulate'
+    t.toolpathGroup.visible = preview || simulate
+    if (t.objectsGroup && !simulate) t.objectsGroup.visible = (!preview || tech === 'CNC') && objectsRef.current.length > 0
+    if (preview || simulate) {                       // Preview/Simulate: force gizmo/painting off
       apiRef.current?.detachTransform()
       if (paintModeRef.current !== 'off') setPaintMode('off')
     }
@@ -494,11 +495,9 @@ export default function Viewport({
   useStaleSlice({ settings, plateSettings, setPlateSettings, setStatus, gcode: injectedGcode, sl1, plateResultsRef, selectedPlateRef, canvasModeRef,
     clearToolpaths, showPlateResult, refreshSlicedCount, setCanvasMode })
 
-  const activeCncTool = useCncViewport({ ...wiring, three, tech, canvasMode, objects, selectedPlate, setShowTravel })
-  const moveScrub = useMoveScrub({
-    layerLo, layerHi, layerCount, canvasMode, activeTool: activeCncTool,
-    apiRef, toolpathRef, plateOffset: plateOffsetsRef.current[selectedPlate], onEventRef,
-  })
+  const cncSim = useCncViewport({ ...wiring, three, tech, canvasMode, objects, selectedPlate, layerCount, setShowTravel, gcodeResult, onExportGcode: exportPlainGcode })
+  const moveScrub = useMoveScrub({ layerLo, layerHi, layerCount, canvasMode, activeTool: cncSim.activeTool,
+    apiRef, toolpathRef, plateOffset: plateOffsetsRef.current[selectedPlate], onEventRef })
 
   // ---- Injection: the `gcode` and `sl1` props, rendered on the selected plate without running the kernel ----
   useInjection({ ...wiring,
@@ -710,7 +709,7 @@ export default function Viewport({
 
       {(showPanel('topBar') || showGizmos || showObjectTools) && (
         <TopBar chrome={showPanel('topBar')} menu={showPanel('menuBar') && <MenuBar getMenus={() => appMenus(menuDeps, OBJECT_TOOLS)} />} showTabs={ok} canvasMode={canvasMode} onCanvasMode={enterCanvasMode} prepareEnabled={!gcodeOnly} gcodeJob={gcode == null && importedGcode} onCloseGcode={closeImportedGcode}
-          previewEnabled={layerCount > 0} onOpen={openFilePicker}
+          previewEnabled={layerCount > 0} showSimulate={tech === 'CNC'} simulateEnabled={layerCount > 0 && tech === 'CNC'} onOpen={openFilePicker}
           onSaveProject={exportProject} onExportSTL={exportSTL} canSave={objects.length > 0} exporting={exporting}
           onUndo={() => travelHistory('undo')} onRedo={() => travelHistory('redo')}
           canUndo={historyDepth.undo > 0 && canvasMode === 'prepare'}
@@ -751,7 +750,7 @@ export default function Viewport({
             {showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}
           </div>
 
-          {ok && <ToolPanel tool={toolPanel} tools={objectTools} bands={layerBandsOf(settings)} />}{ok && fineAdjust.open && <FineAdjustPanel {...fineAdjust} />}
+          {ok && <ToolPanel tool={toolPanel} tools={objectTools} bands={layerBandsOf(settings)} />}{ok && fineAdjust.open && <FineAdjustPanel {...fineAdjust} />}{ok && cncSim.barProps && <CncSimBar {...cncSim.barProps} />}{ok && <GcodePreviewModal {...cncSim.gcodeModalProps} />}
 
           {/* One brush, two targets — the panels are exclusive because the mode is. */}
           {ok && canvasMode === 'prepare' && (supportPainting || seamPainting) && showPanel('paintPanel') && (
@@ -854,6 +853,7 @@ export default function Viewport({
               {error && <SliceError error={error} />}
               {downgradeOffer && <button className="slice-btn" data-testid="downgrade-retry" onClick={retryDowngrade} title="Simplify the infill and lower its density to reduce memory pressure, then retry">Simplified retry (simple infill, economy mode)</button>}
 
+              {canvasMode === 'simulate' && cncSim.panelProps && <CncSimPanel {...cncSim.panelProps} />}
               {/* Preview controls (view type / slider / legend) */}
               {canvasMode === 'preview' && previewControls && showPanel('previewControls') && (
                 <Panel panels={panels} name="previewControls">
@@ -879,7 +879,7 @@ export default function Viewport({
                 onSliceMenu={() => setSliceMenu(v => !v)} slicedPlateCount={slicedPlateCount}
                 canSlice={canSlice} onSlice={onSlice} onCancel={cancelSlice}
                 gcodeReady={!!gcodeResult} onExportGcode={() => exportPlainGcode(gcodeResult)}
-                slaResult={!!plateResultsRef.current[selectedPlate]?.stats?.sla} slaTech={tech === 'SLA'} cncTech={tech === 'CNC'}
+                slaResult={!!plateResultsRef.current[selectedPlate]?.stats?.sla} slaTech={tech === 'SLA'} cncTech={tech === 'CNC'} onPreviewGcode={cncSim.openGcodePreview}
                 onExportSl1={() => exportPlateSl1()} exporting={exporting} sl1Ready={sl1Ready} onExportGcode3mf={exportAllGcode} onExportPlateGcode3mf={() => exportPlateGcode3mf()}
                 bedWarning={bedOver || overBed
                   ? `${stats?.overBedModel === false ? 'the toolpaths extend' : 'the model extends'} beyond the ${tech === 'SLA' ? 'resin display' : 'bed'}`

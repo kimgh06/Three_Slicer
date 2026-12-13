@@ -80,6 +80,27 @@ export default function StockCard({ settings, setSettings }) {
           onCommit={v => updateSetup({ retractHeight: v })}
         />
       </Field>
+      <Field label="Sacrificial Z (mm)">
+        <NumberField
+          value={setup.sacrificialDepth ?? 0}
+          step={0.5}
+          onCommit={v => updateSetup({ sacrificialDepth: Math.max(0, v) })}
+        />
+      </Field>
+      <Field label="Show Stock" as="label">
+        <input
+          type="checkbox"
+          checked={setup.showStock ?? true}
+          onChange={e => updateSetup({ showStock: e.target.checked })}
+        />
+      </Field>
+      <Field label="Stock Opacity">
+        <NumberField
+          value={setup.stockOpacity ?? 0.2}
+          step={0.05}
+          onCommit={v => updateSetup({ stockOpacity: Math.max(0.05, Math.min(0.8, v)) })}
+        />
+      </Field>
       <Field label="Tolerance (mm)">
         <NumberField
           value={setup.tolerance}

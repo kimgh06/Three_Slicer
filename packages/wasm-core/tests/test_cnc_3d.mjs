@@ -99,4 +99,41 @@ assert.strictEqual(rMt.layers.length, r1.layers.length, 'MT and ST layer counts 
 assert.ok(Math.abs(rMt.stats.cut_length_mm - r1.stats.cut_length_mm) < 0.05, 'MT and ST cut length agree within 0.05 mm')
 ModMT.PThread?.terminateAllThreads?.()
 
+// grblhal dialect on 3D ops
+const halReq = {
+  ...req,
+  machine: { ...req.machine, dialect: 'grblhal', supportsM6: true },
+}
+const rHal = ModST.slice_cnc(wedge, JSON.stringify(halReq), () => {})
+assert.strictEqual(rHal.valid, true)
+assert.ok(rHal.gcode.includes('(Dialect: grblHAL)'))
+assert.ok(rHal.gcode.includes('T1 M6') && rHal.gcode.includes('T2 M6'))
+assert.ok(!rHal.gcode.includes('G43'))
+
+// COL-01: CNC_GOUGE when 3D roughing cuts below stock minZ without sacrificialDepth
+const gougeReq = {
+  ...req,
+  setup: { ...req.setup, sacrificialDepth: 0 },
+  ops: [
+    { id: 'r3d_gouge', enabled: true, type: 'rough3d', toolId: 't_flat', topHeight: -12.5, bottomHeight: -15.0, stepdown: 1, stepover: 2, feed: 800, plunge: 250, rpm: 12000, radialAllowance: 0.0, axialAllowance: 0.0, tolerance: 0.05 },
+  ],
+}
+const rGouge = ModST.slice_cnc(wedge, JSON.stringify(gougeReq), () => {})
+assert.strictEqual(rGouge.valid, false)
+assert.ok(rGouge.diagnostics.some(d => (d.code === 'CNC_GOUGE' || d.code === 'CNC_GOUGE_DETECTED') && d.blocking === true))
+
+// COL-04: CNC_HOLDER_COLLISION on 3D finishRaster with short exposedLength
+const holder3dReq = {
+  ...req,
+  tools: [
+    { id: 't_short_ball', number: 2, type: 'ball', diameter: 4, fluteLength: 20, exposedLength: 5, holderDiameter: 20, holderLength: 25 },
+  ],
+  ops: [
+    { id: 'fras_short', enabled: true, type: 'finishRaster', toolId: 't_short_ball', topHeight: 0, bottomHeight: -10, stepover: 4, feed: 1000, plunge: 300, rpm: 14000, tolerance: 0.05 },
+  ],
+}
+const rHold3d = ModST.slice_cnc(wedge, JSON.stringify(holder3dReq), () => {})
+assert.strictEqual(rHold3d.valid, false)
+assert.ok(rHold3d.diagnostics.some(d => d.code === 'CNC_HOLDER_COLLISION' && d.blocking === true))
+
 console.log('test_cnc_3d: ALL OK')
