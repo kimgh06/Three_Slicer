@@ -20,6 +20,16 @@
 
 namespace em = emscripten;
 
+// One layer's sparse infill split produced by combine_infill_layers (upstream PrintObject::combine_infill).
+//  uncombinedSparse prints at this layer's own thickness; combinedSparse prints at combinedThickness across
+//  combinedLayers layers (non-empty only on the uppermost layer of a combined group).
+struct CombinedInfillLayer {
+  Paths uncombinedSparse;
+  Paths combinedSparse;
+  double combinedThickness = 0.0;
+  int combinedLayers = 1;
+};
+
 // The slice()-scope state shared by the phases. Pointers (not references) so slice() can fill it field by
 // field, in the order the values become available — raftLayerCount/zShift/ironOn are only known after the raft phase.
 struct SliceContext {
@@ -42,6 +52,8 @@ struct SliceContext {
   //  threshold (cooling_bridge Markers, -1 = off) and whether reduce_infill_retraction applies.
   double overhangOverlap = -1.0;
   bool reduceInfillRetraction = false;
+  // Populated by combine_infill_prepare() before PASS2 when params->infill_combination is enabled; empty otherwise.
+  std::vector<CombinedInfillLayer> combinedInfill;
 };
 
 // The per-layer flush callback (batch push / streamed sink) that raft emission borrows from slice().
@@ -85,6 +97,12 @@ struct ShellRegions { Paths gap, fillCore, topSolid, solid, bridge, sparse; };
 ShellRegions shell_regions(const SliceContext& context, int layerIndex);
 // Internal bridges over sparse infill, for the adaptive/support cubic octree (fill_bridge::prepare_slice_fill).
 std::vector<fill_bridge::BridgeSurface> internal_bridges(const SliceContext& context);
+// Combines sparse infill regions across consecutive layers up to nozzle_diameter / infill_combination_max_layer_height
+//  (upstream PrintObject::combine_infill). Shared by single-material (pass2.cpp) and multi-material (slice_mm.cpp).
+std::vector<CombinedInfillLayer> combine_infill_layers(const std::vector<Paths>& sparseByLayer,
+                                                       const std::vector<double>& layerThicknesses,
+                                                       const Params& params);
+void combine_infill_prepare(SliceContext& context);
 
 // ---- Finish: stats object -> finish.cpp ---------------------------------------
 em::val build_stats(const SliceContext& context, const GcodeWriter& writer, const gcode_time::Result& timeEstimate,

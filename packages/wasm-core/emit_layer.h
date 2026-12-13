@@ -17,6 +17,9 @@ struct EmitPrecompute {
   // Split out only when their flow ratio is not 1 (issue 63 round 1): upstream's exposed top (erTopSolidInfill) and
   //  bottom (erBottomSurface) of the current layer, and the brim rings, which otherwise ride in skirtBrimLoops with the skirt.
   Paths topExposedLines, bottomLines, brimLoops;
+  // Sparse infill combined across multiple layers (infill_combination): printed at combinedSparseThickness.
+  Paths combinedSparseLines;
+  double combinedSparseThickness = 0.0;
   bool brim=false;
   int printFeed=0, bridgeFeed=0, supportFeed=0;
   RoleFeeds feeds;   // the feed per role on this layer (emit.cpp role_feeds); every role at printFeed without per-role speeds

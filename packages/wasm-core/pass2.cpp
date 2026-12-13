@@ -90,6 +90,95 @@ std::vector<fill_bridge::BridgeSurface> internal_bridges(const SliceContext& con
     return out;
 }
 
+// Combines sparse infill regions across consecutive layers (upstream PrintObject::combine_infill).
+//  Skips layer 0 (first print layer stays single-layer height). Groups subsequent layers while their summed height
+//  stays within min(infill_combination_max_layer_height, nozzle_diameter), intersects the group's sparse regions,
+//  removes the clearance-expanded intersection from all layers in the group, and places the intersection on the
+//  uppermost layer with the summed thickness.
+std::vector<CombinedInfillLayer> combine_infill_layers(const std::vector<Paths>& sparseByLayer,
+                                                       const std::vector<double>& layerThicknesses,
+                                                       const Params& params) {
+  const int layerCount = (int)sparseByLayer.size();
+  std::vector<CombinedInfillLayer> out;
+  if (!params.infill_combination || params.infill_density <= 1e-4 || params.spiral_mode || layerCount <= 1) return out;
+
+  double maxCombinedHeight = params.nozzle_diameter;
+  if (params.infill_combination_max_layer_height > 0.0)
+    maxCombinedHeight = std::min(params.infill_combination_max_layer_height, params.nozzle_diameter);
+  if (maxCombinedHeight <= 1e-6) return out;
+
+  std::vector<int> combine(layerCount, 0);
+  {
+    double currentHeight = 0.0;
+    int numLayers = 0;
+    constexpr double EPS = 1e-4;
+    for (int i = 0; i < layerCount; ++i) {
+      if (i == 0) continue;   // skip first print layer (matches upstream layer->id() == 0)
+      if (currentHeight + layerThicknesses[i] >= maxCombinedHeight + EPS) {
+        combine[i - 1] = numLayers;
+        currentHeight = 0.0;
+        numLayers = 0;
+      }
+      currentHeight += layerThicknesses[i];
+      ++numLayers;
+    }
+    combine[layerCount - 1] = numLayers;
+  }
+
+  out.resize(layerCount);
+  for (int i = 0; i < layerCount; ++i) out[i].uncombinedSparse = sparseByLayer[i];
+
+  const double perimeterWidth = params.inner_wall_line_width;
+  const double solidWidth = params.internal_solid_infill_line_width;
+  const bool grownPattern =
+      params.sparse_infill_pattern == "rectilinear" ||
+      params.sparse_infill_pattern == "grid" ||
+      params.sparse_infill_pattern == "zigzag" ||
+      params.sparse_infill_pattern == "honeycomb" ||
+      params.sparse_infill_pattern == "lateral-lattice" ||
+      params.sparse_infill_pattern == "lateral-honeycomb" ||
+      params.sparse_infill_pattern == "alignedrectilinear";
+  double solidFactor = 0.5;
+  if (grownPattern) solidFactor = 1.5;
+  const double clearanceOffset = 0.5 * perimeterWidth + solidFactor * solidWidth;
+
+  for (int layerIndex = 0; layerIndex < layerCount; ++layerIndex) {
+    const int numLayers = combine[layerIndex];
+    if (numLayers <= 1) continue;
+    const int startLayer = layerIndex + 1 - numLayers;
+    Paths intersection = sparseByLayer[startLayer];
+    for (int j = startLayer + 1; j <= layerIndex && !intersection.empty(); ++j)
+      intersection = clip_paths(sparseByLayer[j], intersection, ctIntersection);
+    if (intersection.empty()) continue;
+
+    const Paths intersectionWithClearance = offset_paths(intersection, clearanceOffset);
+    double totalThickness = 0.0;
+    for (int j = startLayer; j <= layerIndex; ++j) {
+      totalThickness += layerThicknesses[j];
+      out[j].uncombinedSparse = clip_paths(sparseByLayer[j], intersectionWithClearance, ctDifference);
+    }
+    out[layerIndex].combinedSparse = std::move(intersection);
+    out[layerIndex].combinedThickness = totalThickness;
+    out[layerIndex].combinedLayers = numLayers;
+  }
+  return out;
+}
+
+void combine_infill_prepare(SliceContext& context) {
+  const Params& params = *context.params;
+  if (!params.infill_combination || params.infill_density <= 1e-4 || params.spiral_mode || context.layerCount <= 1) return;
+  const std::vector<LayerData>& layers = *context.layers;
+  const int layerCount = context.layerCount;
+  std::vector<Paths> sparseByLayer(layerCount);
+  std::vector<double> layerThicknesses(layerCount, 0.0);
+  for (int layerIndex = 0; layerIndex < layerCount; ++layerIndex) {
+    layerThicknesses[layerIndex] = layers[layerIndex].thickness;
+    if (layers[layerIndex].contour.empty()) continue;
+    sparseByLayer[layerIndex] = shell_regions(context, layerIndex).sparse;
+  }
+  context.combinedInfill = combine_infill_layers(sparseByLayer, layerThicknesses, params);
+}
+
 EmitPrecompute precompute_layer_emit(const SliceContext& context, int layerIndex) {
   const Params& params = *context.params;
   std::vector<LayerData>& layers = *context.layers;
@@ -188,8 +277,19 @@ EmitPrecompute precompute_layer_emit(const SliceContext& context, int layerIndex
       precompute.bottomLines = infill_clipped(bottomExposed, solidAngle, solid_spacing);
       sort_monotonic(precompute.bottomLines, solidAngle);
     }
-    if (sparse_spacing>0 && !sparse.empty())
-      precompute.sparseLines = build_sparse(sparse, params.sparse_infill_pattern, params.infill_angle, sparse_spacing, layerIndex, layerZ, lineWidth, params.infill_density);
+    if (sparse_spacing>0) {
+      if (!context.combinedInfill.empty()) {
+        const CombinedInfillLayer& combined = context.combinedInfill[layerIndex];
+        if (!combined.uncombinedSparse.empty())
+          precompute.sparseLines = build_sparse(combined.uncombinedSparse, params.sparse_infill_pattern, params.infill_angle, sparse_spacing, layerIndex, layerZ, lineWidth, params.infill_density);
+        if (!combined.combinedSparse.empty() && combined.combinedThickness > 0.0) {
+          precompute.combinedSparseLines = build_sparse(combined.combinedSparse, params.sparse_infill_pattern, params.infill_angle, sparse_spacing, layerIndex, layerZ, lineWidth, params.infill_density, combined.combinedLayers, combined.combinedThickness);
+          precompute.combinedSparseThickness = combined.combinedThickness;
+        }
+      } else if (!sparse.empty()) {
+        precompute.sparseLines = build_sparse(sparse, params.sparse_infill_pattern, params.infill_angle, sparse_spacing, layerIndex, layerZ, lineWidth, params.infill_density);
+      }
+    }
     // Skirt/brim — stage 33: wiring up skirt_height and brim_object_gap
     if (layerIndex < std::max(1, params.skirt_height) && raftLayers==0) {
       int brimRings = (int)std::llround(params.brim_width / lineWidth);
@@ -214,6 +314,7 @@ EmitPrecompute precompute_layer_emit(const SliceContext& context, int layerIndex
     for (const ClassicWall& wall : layer.classicWalls) if (!wall.loop) classicLength += paths_length(Paths{wall.path}, false);
     for (const TreePath& gapPath : layer.classicGapFill) classicLength += paths_length(Paths{gapPath.path}, false);
     double layerLength = walls_length(layer.walls) + paths_length(precompute.solidLines,false) + paths_length(precompute.sparseLines,false)
+                    + paths_length(precompute.combinedSparseLines,false)
                     + paths_length(precompute.supportInterfaceLines,false) + paths_length(precompute.supportBaseLines,false) + paths_length(precompute.skirtBrimLoops,true)
                     + paths_length(precompute.gapLines,false) + paths_length(precompute.bridgeLines,false) + classicLength;
     double baseSpeed;

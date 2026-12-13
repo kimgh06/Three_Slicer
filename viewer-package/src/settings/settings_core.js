@@ -83,8 +83,9 @@ const PASSTHROUGH_BOOL = ['independent_support_layer_height',
   // The machine's E mode and firmware retraction (upstream GCodeWriter), each a printer profile option.
   'use_relative_e_distances', 'use_firmware_retraction',
   'detect_thin_wall', 'precise_outer_wall', 'only_one_wall_first_layer', 'alternate_extra_wall',
-  // thick_bridges picks upstream's round bridge thread; set_other_flow_ratios turns the per-role ratios on.
-  'thick_bridges', 'set_other_flow_ratios']
+  // thick_bridges picks upstream's round bridge thread; set_other_flow_ratios turns the per-role ratios on;
+  //  infill_combination merges sparse infill across layers up to nozzle_diameter / infill_combination_max_layer_height.
+  'thick_bridges', 'set_other_flow_ratios', 'infill_combination']
 // coPercent options. A 3mf import delivers "15%" while the schema default is the bare 15, so the sign is stripped and
 //  the kernel gets the number of percent either way.
 const PASSTHROUGH_PERCENT = ['infill_wall_overlap', 'top_bottom_infill_wall_overlap']
@@ -509,6 +510,15 @@ export function deriveKernelParams(settings, opts) {
       if (text.endsWith('%')) width = (parseFloat(text) / 100) * num('nozzle_diameter')
       else width = Number(text)
       if (Number.isFinite(width) && width > 0) passthrough.support_line_width = width
+    }
+    // infill_combination_max_layer_height is coFloatOrPercent (ratio over nozzle_diameter, 0 or 100% = nozzle_diameter).
+    //  Resolved to mm here for the same reason as support_line_width above.
+    if (present('infill_combination_max_layer_height')) {
+      const text = String(settingScalar(settings, 'infill_combination_max_layer_height')).trim()
+      let maxHeight
+      if (text.endsWith('%')) maxHeight = (parseFloat(text) / 100) * num('nozzle_diameter')
+      else maxHeight = Number(text)
+      if (Number.isFinite(maxHeight) && maxHeight >= 0) passthrough.infill_combination_max_layer_height = maxHeight
     }
   }
 

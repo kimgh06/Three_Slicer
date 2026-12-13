@@ -225,6 +225,12 @@ em::val slice_multimaterial(std::vector<Triangle>& triangles, const Params& para
     layerSolid[i]  = clip_paths(union_paths(topSolid, bottomSolid), layerFill[i], ctIntersection);
     layerSparse[i] = clip_paths(layerFill[i], layerSolid[i], ctDifference);
   }
+  std::vector<CombinedInfillLayer> combinedInfill;
+  if (params.infill_combination && params.infill_density > 1e-4) {
+    std::vector<double> layerThicknesses(layerCount, params.layer_height);
+    if (layerCount > 0) layerThicknesses[0] = params.first_layer_height;
+    combinedInfill = combine_infill_layers(layerSparse, layerThicknesses, params);
+  }
 
   // ---- Support -------------------------------------------------------------------------------------------
   //  This path used to emit none at all, so routing a model here silently dropped it — measured on a table
@@ -541,7 +547,7 @@ em::val slice_multimaterial(std::vector<Triangle>& triangles, const Params& para
     // One region's geometry, kept split by FEATURE so a per-feature filament id has something to address. The wall
     //  loops stay a list of one Paths per loop level rather than being merged: emit_loops is called once per level
     //  and its seam handling is per call, so merging them would move seams even when no feature id is set.
-    struct FeatureGeometry { Paths outer; std::vector<Paths> inner; Paths fillLines; Paths solidLines; };
+    struct FeatureGeometry { Paths outer; std::vector<Paths> inner; Paths fillLines; Paths combinedFillLines; Paths solidLines; };
     auto buildGeometry=[&](const Paths& contour) -> FeatureGeometry {
       FeatureGeometry geometry;
       if (contour.empty()) return geometry;
@@ -559,10 +565,23 @@ em::val slice_multimaterial(std::vector<Triangle>& triangles, const Params& para
       if (fillArea.empty()) return geometry;
       // The layer's shells were resolved above against its neighbours; this region takes its share of them.
       Paths solidHere  = clip_paths(fillArea, layerSolid[i],  ctIntersection);
-      Paths sparseHere = clip_paths(fillArea, layerSparse[i], ctIntersection);
       double infillAngle = 45.0;
       if (i%2) infillAngle = 135.0;
-      if (!sparseHere.empty()) geometry.fillLines  = infill_clipped(sparseHere,infillAngle,sparse_spacing);
+      if (!combinedInfill.empty()) {
+        Paths sparseHere = clip_paths(fillArea, combinedInfill[i].uncombinedSparse, ctIntersection);
+        if (!sparseHere.empty()) geometry.fillLines = infill_clipped(sparseHere, infillAngle, sparse_spacing);
+        Paths combinedHere = clip_paths(fillArea, combinedInfill[i].combinedSparse, ctIntersection);
+        if (!combinedHere.empty()) {
+          int effectiveLayer = i;
+          if (combinedInfill[i].combinedLayers > 1) effectiveLayer = i / combinedInfill[i].combinedLayers;
+          double combinedAngle = 45.0;
+          if (effectiveLayer % 2) combinedAngle = 135.0;
+          geometry.combinedFillLines = infill_clipped(combinedHere, combinedAngle, sparse_spacing);
+        }
+      } else {
+        Paths sparseHere = clip_paths(fillArea, layerSparse[i], ctIntersection);
+        if (!sparseHere.empty()) geometry.fillLines = infill_clipped(sparseHere, infillAngle, sparse_spacing);
+      }
       if (!solidHere.empty())  geometry.solidLines = infill_clipped(solidHere, infillAngle,solid_spacing);
       return geometry;
     };
@@ -596,6 +615,11 @@ em::val slice_multimaterial(std::vector<Triangle>& triangles, const Params& para
       }
       featureFlow(FlowRole::SparseInfill);
       if (!geometry.fillLines.empty()) emit_lines(writer,toolpath,geometry.fillLines,printZ,2.0f,feeds.of(FlowRole::SparseInfill),travelFeed);
+      if (!geometry.combinedFillLines.empty() && !combinedInfill.empty() && combinedInfill[i].combinedThickness > 0.0) {
+        writer.set_e_per_mm_width(lineWidth, combinedInfill[i].combinedThickness, params);
+        emit_lines(writer, toolpath, geometry.combinedFillLines, printZ, 2.0f, feeds.of(FlowRole::SparseInfill), travelFeed);
+        writer.set_e_per_mm(layerHeight, params);
+      }
     };
     // ponytail: M109 (wait) right at the switch. A real slicer pre-heats the idle tool a few layers early to hide
     //  the stall; do that when the wipe tower knows the upcoming tool per layer.

@@ -157,6 +157,8 @@ struct Params {
   double lateral_lattice_angle_1=-45.0;                 // lateral_lattice_angle_1 (degrees), lateral-lattice infill
   double lateral_lattice_angle_2=45.0;                  // lateral_lattice_angle_2 (degrees), lateral-lattice infill
   double infill_shift_step=0.4;                         // infill_shift_step (mm), crosszag infill's per-layer shift
+  bool   infill_combination=false;                      // infill_combination: combine sparse infill across layers
+  double infill_combination_max_layer_height=0.0;       // infill_combination_max_layer_height (mm; 0 = nozzle_diameter)
   double fan_speed=100.0;                               // fan_speed (%)
   int    close_fan_the_first_x_layers=1;               // close_fan_the_first_x_layers
   int    full_fan_speed_layer=3;                        // full_fan_speed_layer
