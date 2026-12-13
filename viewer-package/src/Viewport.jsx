@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { deriveKernelParams, deriveSlaParams, settingRaw } from 'three-slicer-viewer/settings'
+import { deriveKernelParams, deriveSlaParams, deriveCncParams, settingRaw } from 'three-slicer-viewer/settings'
 import ShadowHost from './shadow_host.jsx'
 import { useSliceRequest, useAutoSlice } from './hooks/use_slice_request.js'
 import { useStaleSlice } from './hooks/use_stale_slice.js'
@@ -14,7 +14,7 @@ import { setLogging } from './core/log.js'
 import { useStateRef } from './hooks/use_state_ref.js'
 import { useHostEvents } from './hooks/use_host_events.js'
 import { useInjection, useImportedGcode } from './hooks/use_injection.js'
-import { useMoveScrub } from './hooks/use_move_scrub.js'
+import { useMoveScrub } from './hooks/use_move_scrub.js'; import { useCncViewport } from './hooks/use_cnc_viewport.js'
 import { useViewportHistory, undoRedoDirection } from './hooks/use_viewport_history.js'
 import { useThreeScene } from './scene/use_three_scene.js'
 import {
@@ -34,6 +34,7 @@ import { objectRows } from './core/object_rows.js'
 import {
   TopBar, MenuBar, StatusBar, GizmoRail, Section, ToolPanel, FineAdjustPanel, ObjectToolbar, ContextMenu, HelpOverlay, PaintPanel, MaterialPaintPanel, PlateBar,
   PreviewControls, StatsCard, PrinterCard, ProcessCard, FilamentCard, ResinCard, ObjectList, SliceBar, SliceError, TowerCard, writeTowerPosition,
+  StockCard, ToolCard, OperationsCard,
 } from './ui/index.js'
 import { DEFAULT_BED, DEFAULT_LINE_WIDTH } from './core/viewer_defaults.js'
 import { THEME_CSS } from './core/theme.js'
@@ -82,19 +83,16 @@ export default function Viewport({
   //  bed inputs); `ctx` (assigned below the state block — it needs selectedPlate; showPanel closes over `tech`)
   //  is the SELECTED PLATE's, and every per-plate decision reads it or `frameOf(plate)`. Nothing reads the
   //  global map for a plate-level fact any more — test_layers.mjs guards that.
-  const DIMS = { fffDims: deriveKernelParams, slaDims: deriveSlaParams }
+  const DIMS = { fffDims: deriveKernelParams, slaDims: deriveSlaParams, cncDims: deriveCncParams }
   const globalFrame = plateContext(settings, null, 0, DIMS)
   const globalTech = globalFrame.tech
-  // A panel is shown unless the host explicitly said false — an unknown key is therefore visible, so a panel added
-  //  later does not silently disappear for hosts that listed the ones they wanted.
-  //  A second, technology-driven cut on top of the host contract: the FFF-only panels (extruder colours, the prime
-  //  tower, the support/material brushes) make no sense against a resin printer and are dropped as a set — the
-  //  mirror of how upstream tabs declare supports_printer_technology(). The resin card takes the filament card's
-  //  place through the same mechanism.
   const FFF_PANELS = ['filamentCard', 'towerCard', 'paintPanel']
+  const CNC_PANELS = ['stockCard', 'toolCard', 'operationsCard']
   const showPanel = (name) => panels?.[name] !== false
-    && !(tech === 'SLA' && FFF_PANELS.includes(name))
+    && !(tech !== 'FFF' && FFF_PANELS.includes(name))
     && !(tech !== 'SLA' && name === 'resinCard')
+    && !(tech !== 'CNC' && CNC_PANELS.includes(name))
+    && !(tech === 'CNC' && name === 'processCard')
   // Opening the file dialog goes through here from all three entry points (top bar, empty hint, object toolbar),
   //  so features.filePicker cannot be honoured in two of them and forgotten in the third.
   const openFilePicker = () => { if (feature('filePicker')) fileInputRef.current?.click() }
@@ -170,7 +168,7 @@ export default function Viewport({
   const [selectedPlate, setSelectedPlate] = useState(0) // selected plate (0-based)
   const { plateRun, setPlateRun, autoWorkers, cores, memoryWorkers } = useSliceRun({ onSliceRun, kernelKind, plateCount, objects })   // an all-plates run's state (use_slice_run.js)
   const ctx = plateContext(settings, plateSettings, selectedPlate, DIMS)   // the SELECTED plate (see the note at globalFrame)
-  const tech = ctx.tech
+  const tech = ctx.tech; const techRef = useRef(tech); techRef.current = tech
   const overridePlates = Object.keys(plateSettings ?? {}).filter(i => overriddenPlateKeys(plateSettings, i).length).map(Number)   // PlateBar dots + object-list headers
   const onResetPlate = overridePlates.includes(selectedPlate) ? () => setPlateSettings(ps => { const next = { ...ps }; delete next[selectedPlate]; return next }) : null
   const scopeProps = { plateSettings, setPlateSettings, plateCount, selectedPlate, settingsScope, setSettingsScope, onResetPlate }   // the settings cards' shared scope
@@ -264,7 +262,7 @@ export default function Viewport({
 
   // ---- three.js scene (renderer/camera/controls/pointer handlers + the imperative apiRef surface) ----
   const { mountRef, three } = useThreeScene({
-    ...wiring,
+    ...wiring, techRef,
     contextMenu: feature('contextMenu'),
     // Dragging the tower box is how a position becomes chosen: it writes the same wipe_tower_x/y the card edits,
     //  so the two controls are one setting seen two ways.
@@ -374,12 +372,12 @@ export default function Viewport({
     const t = three.current; if (!t.toolpathGroup) return
     const preview = canvasMode === 'preview'
     t.toolpathGroup.visible = preview
-    if (t.objectsGroup) t.objectsGroup.visible = !preview && objectsRef.current.length > 0
+    if (t.objectsGroup) t.objectsGroup.visible = (!preview || tech === 'CNC') && objectsRef.current.length > 0
     if (preview) {                                   // Preview: force gizmo/painting off
       apiRef.current?.detachTransform()
       if (paintModeRef.current !== 'off') setPaintMode('off')
     }
-  }, [canvasMode])
+  }, [canvasMode, tech])
 
   // ---- Toolpath build (stage 24: upstream libvgcode GPU instancing / all plates rendered at once) ----
   const {
@@ -496,9 +494,9 @@ export default function Viewport({
   useStaleSlice({ settings, plateSettings, setPlateSettings, setStatus, gcode: injectedGcode, sl1, plateResultsRef, selectedPlateRef, canvasModeRef,
     clearToolpaths, showPlateResult, refreshSlicedCount, setCanvasMode })
 
-  // ---- The move scrub: how far into the top shown layer the print has got (use_move_scrub.js) ----
+  const activeCncTool = useCncViewport({ ...wiring, three, tech, canvasMode, objects, selectedPlate, setShowTravel })
   const moveScrub = useMoveScrub({
-    layerLo, layerHi, layerCount, canvasMode,
+    layerLo, layerHi, layerCount, canvasMode, activeTool: activeCncTool,
     apiRef, toolpathRef, plateOffset: plateOffsetsRef.current[selectedPlate], onEventRef,
   })
 
@@ -820,6 +818,7 @@ export default function Viewport({
                   <ResinCard catalog={catalogProp} settings={settings} setSettings={setSettings} stats={statsWithTools} {...scopeProps} />
                 </Panel>
               )}
+              {showPanel('stockCard') && <Panel panels={panels} name="stockCard"><StockCard settings={settings} setSettings={setSettings} /></Panel>}{showPanel('toolCard') && <Panel panels={panels} name="toolCard"><ToolCard settings={settings} setSettings={setSettings} /></Panel>}{showPanel('operationsCard') && <Panel panels={panels} name="operationsCard"><OperationsCard settings={settings} setSettings={setSettings} /></Panel>}
 
               {objects.length > 0 && showPanel('objectList') && (
                 <Panel panels={panels} name="objectList">
@@ -880,7 +879,7 @@ export default function Viewport({
                 onSliceMenu={() => setSliceMenu(v => !v)} slicedPlateCount={slicedPlateCount}
                 canSlice={canSlice} onSlice={onSlice} onCancel={cancelSlice}
                 gcodeReady={!!gcodeResult} onExportGcode={() => exportPlainGcode(gcodeResult)}
-                slaResult={!!plateResultsRef.current[selectedPlate]?.stats?.sla} slaTech={tech === 'SLA'}
+                slaResult={!!plateResultsRef.current[selectedPlate]?.stats?.sla} slaTech={tech === 'SLA'} cncTech={tech === 'CNC'}
                 onExportSl1={() => exportPlateSl1()} exporting={exporting} sl1Ready={sl1Ready} onExportGcode3mf={exportAllGcode} onExportPlateGcode3mf={() => exportPlateGcode3mf()}
                 bedWarning={bedOver || overBed
                   ? `${stats?.overBedModel === false ? 'the toolpaths extend' : 'the model extends'} beyond the ${tech === 'SLA' ? 'resin display' : 'bed'}`

@@ -21,11 +21,18 @@ export const TYPE_COLOR = {
   9: [0.30, 0.80, 0.62],   // bridge
   10: [0.80, 0.42, 0.72],  // ironing
   11: [0.58, 0.50, 0.88],  // prime tower
+  12: [0.16, 0.58, 0.96],  // CNC cut (Fusion 360 blue)
+  13: [0.96, 0.28, 0.28],  // CNC plunge / ramp (red)
+  14: [0.22, 0.84, 0.48],  // CNC lead-in / lead-out (green)
 }
+
+/** Fusion 360-style yellow rapid (`G0`) line colour for CNC toolpaths. */
+export const CNC_RAPID_COLOR = 0xfacc15
 
 export const TYPE_LABEL = {
   0: 'Travel', 1: 'Wall', 2: 'Sparse', 3: 'Solid', 4: 'Skirt', 5: 'Support',
   6: 'Raft', 7: 'Gap', 8: 'Thin', 9: 'Bridge', 10: 'Ironing', 11: 'Prime',
+  12: 'Cut', 13: 'Plunge', 14: 'Lead',
 }
 
 /** Categorical per-extruder colours for the Filament view. The stream carries a tool index and nothing about

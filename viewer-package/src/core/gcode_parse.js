@@ -13,6 +13,8 @@
 import { DEFAULT_FILAMENT_DIAMETER, DEFAULT_LAYER_HEIGHT } from './viewer_defaults.js'
 import { ROLE, STRIDE, encodeRole } from './toolpath_encoding.js'
 import { TOOL_COLOR } from './toolpath_palette.js'
+import { detectGcodeDialect, parseCncGcode } from './cnc_gcode_parse.js'
+export { detectGcodeDialect, parseCncGcode } from './cnc_gcode_parse.js'
 // The placeholders the kernel leaves for the finished estimate (M73 progress, file_start_gcode's totals).
 export { finalizeGcode } from './finalize_gcode.js'
 // A finished slice made what the viewer shows (finalized, read back), for the slicer worker to run beside the kernel.
@@ -159,6 +161,7 @@ function wordsOf(code) {
 }
 
 export function parseGcode(text, opts = {}) {
+  if (detectGcodeDialect(text, opts) === 'cnc') return parseCncGcode(text, opts)
   const filArea = Math.PI / 4 * (opts.filamentDiameter > 0 ? opts.filamentDiameter : DEFAULT_FILAMENT_DIAMETER) ** 2
   const defH = opts.defaultLayerHeight > 0 ? opts.defaultLayerHeight : DEFAULT_LAYER_HEIGHT
 

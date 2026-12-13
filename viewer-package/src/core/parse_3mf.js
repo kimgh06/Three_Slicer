@@ -188,6 +188,8 @@ function readProject(files, dec) {
     partVolumeMeta: new Map(),
     sla: { capabilities: { ...SLA_CAPABILITIES }, issues: [], supportPoints: new Map(), drainHoles: new Map() },
     viewerSettings: null,  // Metadata/three_slicer_settings.json — this package's own member (write_3mf.js)
+    cncSettings: null,     // Metadata/three_slicer_cnc.json — CNC setup, tools, machine & operations
+    cncIssues: [],
     plateSettings: null,   //  ...its two halves: global viewer knobs, and per-plate overrides keyed by plate index
     plateCount: null,      //  ...and the plate count it was saved with (empty plates hold no <plate> record)
     gcodePlates: null,     // a .gcode.3mf's sliced plates: [{index, gcode}] (write_3mf.js writeGcode3MF), else null
@@ -212,6 +214,18 @@ function readProject(files, dec) {
         .filter(([plate, map]) => /^\d+$/.test(plate) && isMap(map) && Object.keys(map).length)
       if (plates.length) project.plateSettings = Object.fromEntries(plates.map(([plate, map]) => [Number(plate), map]))
       if (Number.isInteger(sidecar.plateCount) && sidecar.plateCount >= 1) project.plateCount = sidecar.plateCount
+    }
+  }
+  const cncText = text('Metadata/three_slicer_cnc.json')
+  if (cncText) {
+    let cnc = null
+    try { cnc = JSON.parse(cncText) } catch { cnc = null }
+    if (!cnc || typeof cnc !== 'object' || Array.isArray(cnc)) {
+      project.cncIssues.push('Malformed Metadata/three_slicer_cnc.json')
+    } else if (Number(cnc.schemaVersion) > 1) {
+      project.cncIssues.push(`Unsupported future CNC schema version: ${cnc.schemaVersion}`)
+    } else {
+      project.cncSettings = cnc
     }
   }
   const modelSettings = text('Metadata/model_settings.config')

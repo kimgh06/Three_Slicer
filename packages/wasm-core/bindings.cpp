@@ -11,6 +11,7 @@
 #include "fill_bridge.h"
 #include "selector_bridge.h"
 #include "slice_api.h"
+#include "slice_cnc.h"
 #include "stl_parse.h"
 #include "stream_sink.h"
 #include "treesupport_bridge.h"
@@ -353,6 +354,7 @@ EMSCRIPTEN_BINDINGS(slicer) {
   em::function("contour_open_layers", &contour_open_layers);
   em::function("slice", &slice);
   em::function("slice_sla", &slice_sla);                     // SLA (resin): contours + generated supports, no G-code
+  em::function("slice_cnc", &slice_cnc);                     // CNC (milling): 2.5D/3D CAM + safety validation + post-processor
 
   em::function("set_layer_sink", &set_layer_sink);           // stage 30: register cb(z,idx,gcodeChunk,pathsF32,widthsF32) -> streaming
   em::function("clear_layer_sink", &clear_layer_sink);       //  unregister it (the next slice runs in batch mode)

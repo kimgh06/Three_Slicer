@@ -20,6 +20,7 @@ versions already distributed.
 | `wasm-core/arachne_port/` | 114,001 lines C++ | OrcaSlicer, verbatim |
 | `wasm-core/treesupport_port/` | 112,535 lines C++ | OrcaSlicer, verbatim |
 | `wasm-core/slasupport_port/` | 19,145 lines C++ | PrusaSlicer 2.9.6, verbatim |
+| `wasm-core/cam_port/` | 74 files C++ | OpenCAMLib (`aewallin/opencamlib`, commit `1a450b7c3d3b669224a2a5d09aab7f319794574c`), LGPL-2.1 |
 | `wasm-core/third_party/` | 381,842 lines C++ | vendored deps, own licenses (`THIRD-PARTY-NOTICES.md`) |
 
 Copyright in those ports belongs to SoftFever / Prusa Research / the Slic3r authors. We hold no right to

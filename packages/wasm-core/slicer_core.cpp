@@ -482,8 +482,10 @@ em::val slice(em::val stl_bytes, std::string params_json, em::val onProgress) {
     fillOptions.lateral_lattice_angle_2 = params.lateral_lattice_angle_2;
     fillOptions.infill_shift_step = params.infill_shift_step;
     static_assert(sizeof(Triangle) == 9 * sizeof(float), "prepare_slice_fill reads Triangle as 9 packed floats");
+    std::vector<fill_bridge::BridgeSurface> bridges;
+    if (fill_bridge::pattern_reads_octree(params.sparse_infill_pattern)) bridges = internal_bridges(context);
     fill_bridge::prepare_slice_fill(reinterpret_cast<const float*>(triangles.data()), triangles.size(), zShift,
-                                    params.sparse_infill_pattern, params.infill_density, lineWidth, fillOptions);
+                                    params.sparse_infill_pattern, params.infill_density, lineWidth, bridges, fillOptions);
   }
   auto precomputeLayer = [&](int i) -> EmitPrecompute { return precompute_layer_emit(context, i); };
 

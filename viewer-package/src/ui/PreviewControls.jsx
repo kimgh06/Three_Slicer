@@ -11,8 +11,14 @@ const rgb = (c) => `rgb(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Ma
 export default function PreviewControls({
   viewType, onViewType, layerCount, layerLo, layerHi, segCount, singleLayer,
   onLayerLo, onLayerHi, onToggleSingle, showTravel, onToggleTravel, colorRange, roleLegend, extruderColors,
-  moveScrub = null,
+  moveScrub = null, cncMode = false, incompletePreview = false, cncDiagnostics = null,
 }) {
+  let sliceUnitLabel = 'Layer'
+  let travelLabel = 'Travel'
+  if (cncMode) {
+    sliceUnitLabel = 'Operation'
+    travelLabel = 'Rapids'
+  }
   // The filament view is categorical like the feature view, so it takes the swatch legend rather than the gradient —
   //  but its categories are extruders, not roles, and roleLegend would otherwise label them Wall/Sparse/Solid.
   //  At least one entry, because a host that passes no filament list is still slicing with one extruder.
@@ -27,8 +33,13 @@ export default function PreviewControls({
           {VIEW_TYPES.map(v => <option key={v.key} value={v.key}>{v.label}</option>)}
         </select>
       </label>
-      <label>Layer <b data-testid="layer-range">{singleLayer ? (layerHi + 1) : `${layerLo + 1}..${layerHi + 1}`}</b> / {layerCount}
+      <label>{sliceUnitLabel} <b data-testid="layer-range">{singleLayer ? (layerHi + 1) : `${layerLo + 1}..${layerHi + 1}`}</b> / {layerCount}
         <span className="muted"> ({segCount.toLocaleString()} segments)</span></label>
+      {incompletePreview && (
+        <div className="slice-warn" data-testid="cnc-incomplete-preview">
+          ⚠ Incomplete CNC preview ({(cncDiagnostics ?? []).length} diagnostic(s))
+        </div>
+      )}
       <div className="range-slider" style={rangeFill(layerLo, layerHi, layerCount - 1)}>
         <input type="range" min="0" max={Math.max(0, layerCount - 1)} value={layerLo} onChange={onLayerLo} data-testid="layer-lo" title="Lowest layer to show (also adjustable with ↓/↑)" />
         <input type="range" min="0" max={Math.max(0, layerCount - 1)} value={layerHi} onChange={onLayerHi} data-testid="layer-hi" title="Highest layer to show (↓/↑, hold Shift for steps of 10)" />
@@ -40,7 +51,7 @@ export default function PreviewControls({
       )}
       <div className="layer-ctl">
         <button className={singleClass} onClick={onToggleSingle} data-testid="single-layer-btn" title="Show only the selected layer (L)">Single layer</button>
-        <label className="slice-travel"><input type="checkbox" checked={showTravel} onChange={onToggleTravel} data-testid="travel-toggle" title="Show non-extruding moves as gray lines (T)" /> Travel</label>
+        <label className="slice-travel"><input type="checkbox" checked={showTravel} onChange={onToggleTravel} data-testid="travel-toggle" title="Show non-extruding moves as gray lines (T)" /> {travelLabel}</label>
       </div>
       {filamentView ? (
         // Swatches only, no share percentage: buildSegmentData accumulates extruded length per feature type

@@ -235,7 +235,7 @@ ARACHNE_INC="-Iarachne_port/cgal_stubs $CONFIG_INC -Iarachne_port/stubs -Iarachn
 #  preamble -> raft -> PASS2 precompute -> finish stats, leaving slice() as the orchestrator. Same rule — listed in
 #  the order their code had inside slicer_core.cpp.
 #  (clip_util.h / slice_planes.h / gcode_writer.h / layer_data.h / slice_api.h / slice_ctx.h are header-only.)
-MAIN_SRC="mesh_boolean.cpp seam_paint.cpp contour_phase.cpp support_phase.cpp slicer_core.cpp custom_gcode.cpp slice_sla.cpp params.cpp stl_parse.cpp geom_helpers.cpp emit.cpp slice_mm.cpp stream_sink.cpp emit_layer.cpp stage_cache.cpp pass1.cpp surfaces.cpp support.cpp preamble.cpp raft.cpp pass2.cpp finish.cpp bindings.cpp voronoi_fast_int_hash.cpp clipper.cpp $ARACHNE_SRC $FILL_SRC $PE_SRC $TIME_SRC $CONFIG_SRC $WIPETOWER_SRC $GCODEPROC_SRC"
+MAIN_SRC="mesh_boolean.cpp seam_paint.cpp contour_phase.cpp support_phase.cpp slicer_core.cpp custom_gcode.cpp slice_sla.cpp slice_cnc.cpp params.cpp stl_parse.cpp geom_helpers.cpp emit.cpp slice_mm.cpp stream_sink.cpp emit_layer.cpp stage_cache.cpp pass1.cpp surfaces.cpp support.cpp preamble.cpp raft.cpp pass2.cpp finish.cpp bindings.cpp voronoi_fast_int_hash.cpp clipper.cpp $ARACHNE_SRC $FILL_SRC $PE_SRC $TIME_SRC $CONFIG_SRC $WIPETOWER_SRC $GCODEPROC_SRC"
 # -DNDEBUG: turns off assert() exactly like an upstream OrcaSlicer release build (CMAKE_BUILD_TYPE=Release).
 #  Without it, asserts upstream treats as "debug-only invariants" kill the worker in a shipped build — e.g. meshes with unwelded vertices and
 #  sliver triangles, such as OCCT tessellations (STEP import), hit Voronoi.cpp:334 (*inside* the recovery routine),
@@ -247,8 +247,16 @@ MAIN_SRC="mesh_boolean.cpp seam_paint.cpp contour_phase.cpp support_phase.cpp sl
 # DYNAMIC_EXECUTION=0 on both links: embind otherwise builds its invokers with new Function(), which a page whose CSP has
 #  no 'unsafe-eval' refuses — the browser extension's pages (script-src 'self' 'wasm-unsafe-eval') failed to load either
 #  kernel, and the slice hung with no error. The kernel's output is unchanged (golden cmp).
-MAIN_CFLAGS="-O2 $EXCEPTION_FLAGS --bind -std=c++17 -DNDEBUG -DCGAL_DISABLE_ROUNDING_MATH_CHECK -DCGAL_DISABLE_GMP=1 -DCGAL_ALWAYS_ROUND_TO_NEAREST $ARACHNE_INC"
-COLD_MAIN_SRC="$PE_SRC $CONFIG_SRC $WIPETOWER_SRC $GCODEPROC_SRC"
+CAM_INC="-I/opt/homebrew/include -Icam_port/geo -Icam_port/common -Icam_port/cutters -Icam_port/dropcutter -Icam_port/algo"
+CAM_SRC="cam_port/geo/point.cpp cam_port/geo/ccpoint.cpp cam_port/geo/clpoint.cpp cam_port/geo/triangle.cpp cam_port/geo/stlsurf.cpp cam_port/geo/bbox.cpp cam_port/common/numeric.cpp cam_port/cutters/millingcutter.cpp cam_port/cutters/cylcutter.cpp cam_port/cutters/ballcutter.cpp cam_port/cutters/bullcutter.cpp cam_port/cutters/conecutter.cpp cam_port/cutters/compositecutter.cpp cam_port/cutters/ellipse.cpp cam_port/cutters/ellipseposition.cpp cam_port/dropcutter/batchdropcutter.cpp cam_port/algo/fiber.cpp cam_port/algo/interval.cpp cam_port/algo/batchpushcutter.cpp cam_port/algo/weave.cpp cam_port/algo/simple_weave.cpp cam_port/algo/smart_weave.cpp cam_port/algo/waterline.cpp"
+CAM_CFLAGS="-Os $EXCEPTION_FLAGS -std=c++17 -DNDEBUG $CAM_INC"
+CAM_GROUP_OBJ=/tmp/cam_group.o
+echo "compiling OpenCAMLib cam_port (st, parallel x$NCPU) -> $CAM_GROUP_OBJ"
+pcompile /tmp/ws_obj/cam_st "$CAM_CFLAGS" $CAM_SRC
+em++ -Os $EXCEPTION_FLAGS -r $(objs /tmp/ws_obj/cam_st $CAM_SRC) -o $CAM_GROUP_OBJ
+
+MAIN_CFLAGS="-O2 $EXCEPTION_FLAGS --bind -std=c++17 -DNDEBUG -DCGAL_DISABLE_ROUNDING_MATH_CHECK -DCGAL_DISABLE_GMP=1 -DCGAL_ALWAYS_ROUND_TO_NEAREST $ARACHNE_INC $CAM_INC"
+COLD_MAIN_SRC="slice_cnc.cpp $PE_SRC $CONFIG_SRC $WIPETOWER_SRC $GCODEPROC_SRC"
 compile_main() {  # $1=objdir  $2=extra flags — one objdir, so the link keeps MAIN_SRC's order
   pcompile "$1" "$2 $MAIN_CFLAGS" $(without "$MAIN_SRC" "$COLD_MAIN_SRC")
   pcompile "$1" "$2 $(cold_flags "$MAIN_CFLAGS")" $(without "$COLD_MAIN_SRC" "$CONFIG_GEN_SRC")
@@ -269,7 +277,7 @@ em++ -O2 $EXCEPTION_FLAGS --bind -std=c++17 \
   -s ENVIRONMENT=web,worker,node \
   -s DYNAMIC_EXECUTION=0 \
   -o ../engine/src/slicer_core.js \
-  $(objs /tmp/ws_obj/st $MAIN_SRC) $TS_GROUP_OBJ $SLA_GROUP_OBJ
+  $(objs /tmp/ws_obj/st $MAIN_SRC) $TS_GROUP_OBJ $SLA_GROUP_OBJ $CAM_GROUP_OBJ
 
 # webpack compatibility: webpack tries to statically resolve the dynamic import("node:module") inside the ENVIRONMENT_IS_NODE guard
 # and fails (node: scheme) -> excluded with a webpackIgnore magic comment. Runtime behavior is unchanged (no effect on Vite/Node).
@@ -302,6 +310,10 @@ echo "compiling SLA support chain (mt, parallel x$NCPU) -> /tmp/sla_group_mt.o"
 pcompile /tmp/ws_obj/sla_mt "-pthread $SLA_CFLAGS" $SLA_SRC
 em++ -O2 $EXCEPTION_FLAGS -pthread -r $(objs /tmp/ws_obj/sla_mt $SLA_SRC) $LIBTESS_OBJ_MT $NLOPT_OBJ_MT -o /tmp/sla_group_mt.o
 
+echo "compiling OpenCAMLib cam_port (mt, parallel x$NCPU) -> /tmp/cam_group_mt.o"
+pcompile /tmp/ws_obj/cam_mt "-pthread $CAM_CFLAGS" $CAM_SRC
+em++ -O2 $EXCEPTION_FLAGS -pthread -r $(objs /tmp/ws_obj/cam_mt $CAM_SRC) -o /tmp/cam_group_mt.o
+
 echo "compiling main sources (mt, parallel x$NCPU)"
 compile_main /tmp/ws_obj/mt "-pthread"
 em++ -O2 $EXCEPTION_FLAGS -pthread --bind -std=c++17 \
@@ -318,7 +330,7 @@ em++ -O2 $EXCEPTION_FLAGS -pthread --bind -std=c++17 \
   -s ENVIRONMENT=web,worker,node \
   -s DYNAMIC_EXECUTION=0 \
   -o ../engine/src/slicer_core.mt.js \
-  $(objs /tmp/ws_obj/mt $MAIN_SRC) /tmp/ts_group_mt.o /tmp/sla_group_mt.o
+  $(objs /tmp/ws_obj/mt $MAIN_SRC) /tmp/ts_group_mt.o /tmp/sla_group_mt.o /tmp/cam_group_mt.o
 
 sed -i.orig 's|import("node:module")|import(/* webpackIgnore: true */ "node:module")|' ../engine/src/slicer_core.mt.js
 # The same case applies to the pthread bootstrap in the mt glue: the dynamic import("node:worker_threads") inside the Node guard

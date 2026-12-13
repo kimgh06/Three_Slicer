@@ -1,0 +1,229 @@
+{
+  "upstream": "https://github.com/aewallin/opencamlib",
+  "commit": "1a450b7c3d3b669224a2a5d09aab7f319794574c",
+  "license": "LGPL-2.1",
+  "files": {
+    "algo/adaptivewaterline.cpp": {
+      "upstream_sha256": "4fc3d6a7b342e4f724cfb4a2ea09898063ba47f2d03ec7369dc7f1de0142408e"
+    },
+    "algo/adaptivewaterline.hpp": {
+      "upstream_sha256": "52fae6c7c56ede1f5a954bed7ac263d6741c2449f369fa9db0f44a74b08ea955"
+    },
+    "algo/batchpushcutter.cpp": {
+      "upstream_sha256": "36c559998577714db58cd8ffba19a39e0303b9e02a1f5c4ba15bd5411412b45b"
+    },
+    "algo/batchpushcutter.hpp": {
+      "upstream_sha256": "61b5d7ec424b5e0327a6b84700b4ed44103339c0355c6d28d041c95f247f4bb4"
+    },
+    "algo/clsurface.hpp": {
+      "upstream_sha256": "e614e44a82038ee1befe264fba2b1a5c345976acc625129bf9ee5f7b0af60e7a"
+    },
+    "algo/fiber.cpp": {
+      "upstream_sha256": "a1c0f2741f032f13d71ebe73214b2c6d9c597c6d76dcd52026febd0828a02c31"
+    },
+    "algo/fiber.hpp": {
+      "upstream_sha256": "ccbaa3c0541a0438ecefa941c6c858bfb7f2b20a9e5918f6d82ee11b6cedcbdf"
+    },
+    "algo/fiberpushcutter.cpp": {
+      "upstream_sha256": "e89aadfea606ccce4ca880dfa7a54ba2e82f2324389898a3b473bc56d94f81a9"
+    },
+    "algo/fiberpushcutter.hpp": {
+      "upstream_sha256": "40b9d80ce5093b7cc2eb1b29bd36d62f192c060d52600b1158ec47aa08ad91bc"
+    },
+    "algo/interval.cpp": {
+      "upstream_sha256": "65e43ac438300b5d59b543216871bfb9d4b0cba85a7b48232ed34545ee8b4e2d"
+    },
+    "algo/interval.hpp": {
+      "upstream_sha256": "a0d251a220e748955f553d5a42558d279bb62fbe4fafbb70f5969396d88b2888"
+    },
+    "algo/operation.hpp": {
+      "upstream_sha256": "8ef66625cd6d02f671d0ffec9d84a6d882e6e98cc70c1ce2cd6d194b64f36206"
+    },
+    "algo/simple_weave.cpp": {
+      "upstream_sha256": "90e22920262200419aee9a0d1fe8432db3d19a6fa412c46faaf19c22523eabd2"
+    },
+    "algo/simple_weave.hpp": {
+      "upstream_sha256": "54473298a467eeedae95141c6aae2ac0bade413722e983279e5ecf1882f63b7e"
+    },
+    "algo/smart_weave.cpp": {
+      "upstream_sha256": "c7edb5b6537cd0f34bdf94a21110b6b308f4eddd736cc410ddb9206268257312"
+    },
+    "algo/smart_weave.hpp": {
+      "upstream_sha256": "67465c3ee804b10d19ce08e19772293b7a48c372c7be57e6474188c743d0e34f"
+    },
+    "algo/tsp.hpp": {
+      "upstream_sha256": "edeed674cddc21dc353ca954fad08439add08c93f26f00fa5f6e9a5fff5247a2"
+    },
+    "algo/waterline.cpp": {
+      "upstream_sha256": "a39dc788f23ccd10e55e0e3e454a04fae40183b7a52e1b128c39d4637b2a57b3"
+    },
+    "algo/waterline.hpp": {
+      "upstream_sha256": "3aefafb1777ac31517eb68c02882468b99d1fc05d46ca14804facef24da78a69"
+    },
+    "algo/weave.cpp": {
+      "upstream_sha256": "0f36ffe5ac0973ca123366d90590f3202c1aef7af4dca4a8fb15ea05e38f7506"
+    },
+    "algo/weave.hpp": {
+      "upstream_sha256": "fd6e3b2900f62f23d89fba05506ec721b2930e2881b7a64a8ae025e54b77489c"
+    },
+    "algo/weave_typedef.hpp": {
+      "upstream_sha256": "37f20ca0b203ff46b2f3195f03c601d0667df866323ded6e277f80fc26cf97b1"
+    },
+    "algo/zigzag.hpp": {
+      "upstream_sha256": "3315de36b222ee1228999045d1ff44d8161a89698856ea1fd846c451a2690f4b"
+    },
+    "common/brent_zero.hpp": {
+      "upstream_sha256": "e247bff87949b845327583315a01e122a40792d4a5f606c4f8c10ef95f0af0e8"
+    },
+    "common/clfilter.hpp": {
+      "upstream_sha256": "0eeab6c268fe31d577de6f9e3819110791ed9af1300067d943501e0ec10da7e2"
+    },
+    "common/halfedgediagram.hpp": {
+      "upstream_sha256": "52638f088d27048391d3d44293709c16ede8731bff2ae24d6170b370797d924f"
+    },
+    "common/kdnode.hpp": {
+      "upstream_sha256": "0a5355da2969c6cc8d63a8759965d674873bb312498d2736b7fc009fa10e2a6d"
+    },
+    "common/kdtree.hpp": {
+      "upstream_sha256": "3c3a58051ec27239fba647e4ed8b45043478e65b03f4914860fa222993a96ad4"
+    },
+    "common/lineclfilter.cpp": {
+      "upstream_sha256": "eb9a7dafe3b6a6cbd8d17476fe2576a6258c2d18f7d62107ba2e83938c88c4d5"
+    },
+    "common/lineclfilter.hpp": {
+      "upstream_sha256": "1f2cd0f728cbec3dde5cb0832bd75b518376f3cb5682e101d944e7cea136e01f"
+    },
+    "common/numeric.cpp": {
+      "upstream_sha256": "f5120d6cab52e3d113d36945e2de1e5cc7acbab48d831a8684fbfbb56fb29992"
+    },
+    "common/numeric.hpp": {
+      "upstream_sha256": "cfb60cc1b453415a8c9453f9b6eb3d06ebc0eeb50e4d646880c6b3a318ca6f70"
+    },
+    "cutters/ballcutter.cpp": {
+      "upstream_sha256": "35d9e61f720da19405e5b1ce95370a4270121ba17241c1d19743b5289ff4bea7"
+    },
+    "cutters/ballcutter.hpp": {
+      "upstream_sha256": "3b19a4deca439258a0c6dbd4b68d6e48c9190fd8ca49600af00ca369e4d869d3"
+    },
+    "cutters/bullcutter.cpp": {
+      "upstream_sha256": "eb83f45c08de1bb896f3a69fd8a7460c9081d270c95d69cad1d8cdd880fb66b1"
+    },
+    "cutters/bullcutter.hpp": {
+      "upstream_sha256": "52ea61e3a0ebc73db3f2d1b7baa3bf024999d8dcabb8d1de633e64424410ff8e"
+    },
+    "cutters/compositecutter.cpp": {
+      "upstream_sha256": "8161e767f508f332a0ee474040884741d373c282c28673463e260c085eedfb6e"
+    },
+    "cutters/compositecutter.hpp": {
+      "upstream_sha256": "b8294957e1f767ee48cfe162c7dd188f2dc4b28cb29503db0e1ad783d134b04f"
+    },
+    "cutters/conecutter.cpp": {
+      "upstream_sha256": "ae8a45c83bf41f6e26a2697c44cdcd1d3bb270d7e6213f1079ca2070afe4017f"
+    },
+    "cutters/conecutter.hpp": {
+      "upstream_sha256": "fd6c0aef6452691be2f2f3df03af172c374f4544a6075adfbc84e9ccde000215"
+    },
+    "cutters/cylcutter.cpp": {
+      "upstream_sha256": "79a3cfdf07950c3ebf02c1b3d1c9e6f30c1c2bf6722eeb7204d014e32bc72f9d"
+    },
+    "cutters/cylcutter.hpp": {
+      "upstream_sha256": "e8716dc5f28c3ee54f2da6f735a5a4334839a450ade179ffd409b08abf0baa23"
+    },
+    "cutters/ellipse.cpp": {
+      "upstream_sha256": "d91feca4fa47b082ea9c77c0c7d4f3503f374c200dd2a916b8699044b3ce65da"
+    },
+    "cutters/ellipse.hpp": {
+      "upstream_sha256": "9ac92f78bb3c41407b0ccfc0216211d28393c1ead2251c1b5514c5c5d1aba518"
+    },
+    "cutters/ellipseposition.cpp": {
+      "upstream_sha256": "98423ffba31fe77918d2f277f4bc911c96535ed5d7f967cb642190753f800407"
+    },
+    "cutters/ellipseposition.hpp": {
+      "upstream_sha256": "d38cf3df85e80686ee30521299d18eea6994173b16be3b25e50b74f16baff761"
+    },
+    "cutters/millingcutter.cpp": {
+      "upstream_sha256": "608725cb7f6eb97406a7354a3a5d95e94c1f19178fc4dd558b2b2811297e7405"
+    },
+    "cutters/millingcutter.hpp": {
+      "upstream_sha256": "f0cca7c86b2ccd66f93f34a9fb7b6f559be14eb497c4682aaf73a38ca4e73032"
+    },
+    "dropcutter/adaptivepathdropcutter.cpp": {
+      "upstream_sha256": "ef89b49104346db559fb16a94878fe1a83b7f285ae03abbe8f35778864ee8280"
+    },
+    "dropcutter/adaptivepathdropcutter.hpp": {
+      "upstream_sha256": "76ca2212e8d9d2579479c147544cba2183d4109e14bff5a32f34be3f4d50ddd0"
+    },
+    "dropcutter/batchdropcutter.cpp": {
+      "upstream_sha256": "f67aaeb7980e97e7a1b70732d360fee65454c527c77439b61b064dea40544ffb"
+    },
+    "dropcutter/batchdropcutter.hpp": {
+      "upstream_sha256": "59057aed35a564c803cd387d9dda3736fb86484ccaaa430a021a2a73b385c363"
+    },
+    "dropcutter/pathdropcutter.cpp": {
+      "upstream_sha256": "ed7ae7c7694d7fa7bb39c0427ae28e12e188813d19aff85f82ecc8fd306f94d2"
+    },
+    "dropcutter/pathdropcutter.hpp": {
+      "upstream_sha256": "65c96090ea912189d1b13e86f7a4b1b06cd22a9b66760a24d10d0ead46568194"
+    },
+    "dropcutter/pointdropcutter.cpp": {
+      "upstream_sha256": "d46b8c05dbaa6ee7ec0710acd74f57035f1d4e1a9b9a56b262b71908f844c1b3"
+    },
+    "dropcutter/pointdropcutter.hpp": {
+      "upstream_sha256": "8492e6124ff79966a62a61c2e4ada15b01e7bbbd85388cb51994a341901ecef7"
+    },
+    "geo/arc.cpp": {
+      "upstream_sha256": "1de50c4d58290207d19498f98057b8376b787d0e86cfc3c88704083f8f7d1718"
+    },
+    "geo/arc.hpp": {
+      "upstream_sha256": "eae2fddcfb94e2964268d92ef515c5750f7984d405a7db76c3d5416e64517c1d"
+    },
+    "geo/bbox.cpp": {
+      "upstream_sha256": "2fce79fce5b3e191e348dc5a96551268da79e4a6c7986c3a80f46667697a71cb"
+    },
+    "geo/bbox.hpp": {
+      "upstream_sha256": "29ddf7586a65cbe5db59e799d6d94c0e57479a09de0a3bba9307cbf368d78260"
+    },
+    "geo/ccpoint.cpp": {
+      "upstream_sha256": "dae6297ca30c02d09ff33a6cfdcf1ead3f9161a885b22904404aa64883c2ffdc"
+    },
+    "geo/ccpoint.hpp": {
+      "upstream_sha256": "4dcecad5e520f77c28841678d72bb16716810d607e6400533f81580c3882cee4"
+    },
+    "geo/clpoint.cpp": {
+      "upstream_sha256": "60e81377e0b357f00674052a22daa771c718e7b0638d6f433407e16dfea8a420"
+    },
+    "geo/clpoint.hpp": {
+      "upstream_sha256": "ed0ebb21275fb7b034eaf1bb6f859f43dd738f216bc9a70063c3395b042d9a96"
+    },
+    "geo/line.cpp": {
+      "upstream_sha256": "a363d1c893bceded0750bd50cd5e946938b7afc0777acf475afa34ac5540e63a"
+    },
+    "geo/line.hpp": {
+      "upstream_sha256": "5a505b8eae23fcbd8c6cb55aa487189db74f3a8f34231b6ab02cbf82bc4af024"
+    },
+    "geo/path.cpp": {
+      "upstream_sha256": "b46a0fd3b469c2eafdc1637a4f973085ef650295da6c3e2c55033a99c935b611"
+    },
+    "geo/path.hpp": {
+      "upstream_sha256": "416f226439754dc495aaada321480ee500c83db08ff94af2b5e3433843ff3d93"
+    },
+    "geo/point.cpp": {
+      "upstream_sha256": "f49e79ca54e2f48cceea201fd8d04dadd39e972b2162a2d49a2a25710eb34b20"
+    },
+    "geo/point.hpp": {
+      "upstream_sha256": "d224d875e216b159877d2a4519bc916eb5d5b7419147feee06f4aa15ce43b029"
+    },
+    "geo/stlsurf.cpp": {
+      "upstream_sha256": "6d76b9cfcebe770d6187dce43035186a6a33ac07d3947e74ddbd7d518fd7eb4a"
+    },
+    "geo/stlsurf.hpp": {
+      "upstream_sha256": "21ffb38c15ceacfa1b1aa95ac093dec376c4de838ef6b4a88536546c7c910fbf"
+    },
+    "geo/triangle.cpp": {
+      "upstream_sha256": "e9d3ad128fcaf335376bb539cbfb88de0b08a68b0dc8a3a5095766382a30311c"
+    },
+    "geo/triangle.hpp": {
+      "upstream_sha256": "cea98524a499a402fb556d6b13ae3910a9238a4674fc91c276c18e55706a8ec8"
+    }
+  }
+}

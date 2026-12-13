@@ -3,6 +3,7 @@
 //  translation unit. SliceContext carries exactly the slice()-scope state the phases used to capture by reference,
 //  so every moved body is verbatim — each phase function opens with alias declarations that rebind the same names.
 #pragma once
+#include "fill_bridge.h"
 #include "emit_layer.h"
 #include "gcode_time.h"
 #include "gcode_writer.h"
@@ -79,6 +80,11 @@ double raft_emit(GcodeWriter& writer, const Params& params, std::vector<LayerDat
 
 // ---- PASS 2 precomputation -> pass2.cpp ---------------------------------------
 EmitPrecompute precompute_layer_emit(const SliceContext& context, int layerIndex);
+// One layer's fill area split as PASS2 prints it (solid already has the exposed bridge taken out).
+struct ShellRegions { Paths gap, fillCore, topSolid, solid, bridge, sparse; };
+ShellRegions shell_regions(const SliceContext& context, int layerIndex);
+// Internal bridges over sparse infill, for the adaptive/support cubic octree (fill_bridge::prepare_slice_fill).
+std::vector<fill_bridge::BridgeSurface> internal_bridges(const SliceContext& context);
 
 // ---- Finish: stats object -> finish.cpp ---------------------------------------
 em::val build_stats(const SliceContext& context, const GcodeWriter& writer, const gcode_time::Result& timeEstimate,

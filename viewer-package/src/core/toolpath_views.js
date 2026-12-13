@@ -35,6 +35,7 @@ export const VIEW_TYPES = [
   //  which is a check you run after slicing, not a property you scrub through. Discrete like the feature view — an
   //  extruder index is a label, and a heatmap over it would imply tool 2 sits "between" tools 1 and 3.
   { key: 'filament', label: 'Filament',     cont: false, unit: '' },
+  { key: 'operation', label: 'Operation',   cont: false, unit: '' },
 ]
 // Per-vertex view value. speed/fan/temp are absent from the kernel toolpath, so they are derived from settings (the cheap option, kernel unchanged).
 //  ctx: { speedByType:{type:val}, firstLayerSpeed, fanByType or fanFirstLayers, tempNormal, tempFirst, closeFanLayers }
@@ -68,7 +69,7 @@ export function computeSegmentColors(data, viewType, ctx) {
   const segColor = new Float32Array(nSeg)
   const vt = VIEW_TYPES.find(v => v.key === viewType) || VIEW_TYPES[0]
   if (!vt.cont) {
-    if (vt.key === 'filament') {
+    if (vt.key === 'filament' || vt.key === 'operation') {
       const custom = ctx?.toolColors ?? []
       const nTools = Math.max(PACKED_TOOL_COLOR.length, custom.length)
       const toolLut = new Float32Array(nTools)

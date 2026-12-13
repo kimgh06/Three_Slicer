@@ -1,11 +1,11 @@
 // Hemisphere octahedral mapping and 8-strip silhouette-hugging bounds for distant plate impostors.
 // Pure math (no Three.js dependency) so it is unit-tested directly in Node.
 
-export const IMPOSTOR_GRID = 8         // 8x8 = 64 upper-hemisphere views
-export const IMPOSTOR_CELL_PX = 256    // 256x256 per cell -> 2048x2048 atlas (16 MB RGBA)
+export const IMPOSTOR_GRID = 12        // 12x12 = 144 upper-hemisphere views
+export const IMPOSTOR_CELL_PX = 160    // 160x160 per cell -> 1920x1920 atlas (~14.7 MB RGBA)
 export const IMPOSTOR_STRIPS = 8       // 8 horizontal silhouette-hugging strips per billboard
-export const IMPOSTOR_MAX_PX = 260     // projected sphere diameter (px) below which impostor activates
-export const IMPOSTOR_BAKE_STEP = 8    // views baked per frame during incremental time-sliced bake
+export const IMPOSTOR_MAX_PX = 120     // projected sphere diameter (CSS px) below which impostor activates
+export const IMPOSTOR_BAKE_STEP = 16   // views baked per frame during incremental time-sliced bake
 
 /**
  * Maps a unit direction (dx, dy, dz) in the upper hemisphere (dy >= 0) to octahedral UV in [0, 1]^2.
@@ -51,6 +51,39 @@ export function cellIndexForDir(dx, dy, dz, gridN = IMPOSTOR_GRID) {
   if (gy < 0) gy = 0
   if (gy >= gridN) gy = gridN - 1
   return { gx, gy, index: gy * gridN + gx }
+}
+
+/**
+ * Computes the 3 surrounding baked grid cells and barycentric weights (summing to 1)
+ * for smooth octahedral view interpolation with zero cell-boundary popping.
+ */
+export function blendCellsForDir(dx, dy, dz, gridN = IMPOSTOR_GRID) {
+  const [u, v] = hemiOctEncode(dx, dy, dz)
+  const maxIdx = gridN - 1
+  const fx = Math.max(0, Math.min(maxIdx, u * gridN - 0.5))
+  const fy = Math.max(0, Math.min(maxIdx, v * gridN - 0.5))
+  const x0 = Math.floor(fx)
+  const y0 = Math.floor(fy)
+  const x1 = Math.min(maxIdx, x0 + 1)
+  const y1 = Math.min(maxIdx, y0 + 1)
+  const tx = fx - x0
+  const ty = fy - y0
+  if (tx >= ty) {
+    return {
+      cells: [
+        { gx: x0, gy: y0, index: y0 * gridN + x0, weight: 1 - tx },
+        { gx: x1, gy: y0, index: y0 * gridN + x1, weight: tx - ty },
+        { gx: x1, gy: y1, index: y1 * gridN + x1, weight: ty },
+      ],
+    }
+  }
+  return {
+    cells: [
+      { gx: x0, gy: y0, index: y0 * gridN + x0, weight: 1 - ty },
+      { gx: x0, gy: y1, index: y1 * gridN + x0, weight: ty - tx },
+      { gx: x1, gy: y1, index: y1 * gridN + x1, weight: tx },
+    ],
+  }
 }
 
 /**

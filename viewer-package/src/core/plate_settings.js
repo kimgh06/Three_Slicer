@@ -26,7 +26,10 @@ export const PLATE_SETTING_BLOCKED_KEYS = []
 /** The technology plate `plate` actually slices with — its effective map's declared routing. */
 export function plateTechnology(settings, plateSettings, plate) {
   const map = effectiveSettings(settings, plateSettings, plate)
-  return map.printer_technology === 'SLA' ? 'SLA' : 'FFF'
+  const raw = String(map.printer_technology ?? 'FFF').toUpperCase()
+  if (raw === 'SLA') return 'SLA'
+  if (raw === 'CNC') return 'CNC'
+  return 'FFF'
 }
 
 /**
@@ -47,14 +50,25 @@ export function plateTechnology(settings, plateSettings, plate) {
  * it is the bug class this replaced: the grid, the tower boxes, the bed check, the nozzle and bed rows each
  * read the global kp in turn and each was wrong for the one plate whose override differed.
  */
-export function plateContext(settings, plateSettings, plate, { fffDims, slaDims }) {
+export function plateContext(settings, plateSettings, plate, { fffDims, slaDims, cncDims } = {}) {
   const effective = effectiveSettings(settings, plateSettings, plate)
-  const tech = effective.printer_technology === 'SLA' ? 'SLA' : 'FFF'
+  const rawTech = String(effective.printer_technology ?? 'FFF').toUpperCase()
+  let tech = 'FFF'
+  if (rawTech === 'SLA') tech = 'SLA'
+  else if (rawTech === 'CNC') tech = 'CNC'
   if (tech === 'SLA') {
     const params = slaDims?.(effective) ?? {}
     const display = { bed_width: params.display_width, bed_depth: params.display_height }
     return { effective, tech, params, bedW: params.display_width, bedD: params.display_height, bedH: 0,
              origin: bedOrigin(display), center: bedCenter(display) }
+  }
+  if (tech === 'CNC') {
+    const params = cncDims?.(effective) ?? {}
+    const bedW = params.travel_x ?? 300
+    const bedD = params.travel_y ?? 300
+    const bedH = params.travel_z ?? 100
+    const frame = { bed_width: bedW, bed_depth: bedD }
+    return { effective, tech, params, bedW, bedD, bedH, origin: bedOrigin(frame), center: bedCenter(frame) }
   }
   const params = fffDims?.(effective) ?? {}
   const center = bedCenter(params)

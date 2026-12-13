@@ -6,7 +6,9 @@ import assert from 'node:assert'
 //  back with the permissive parser — so it stays on the AGPL side. The permissive package must not
 //  depend on the kernel, in tests either.
 import createSlicer from '../../engine/src/slicer_core.js'
-import { parseGcode, resultToolColors, withFilamentColours, previewFromGcode } from 'three-slicer-viewer/gcode'
+import { parseGcode, resultToolColors, withFilamentColours, previewFromGcode, detectGcodeDialect } from 'three-slicer-viewer/gcode'
+import { buildSegmentData } from '../../../viewer-package/src/core/toolpath_segments.js'
+import { ROLE, TOOLPATH_FORMAT_CNC, MAX_CNC_OP_INDEX, encodeRole } from '../../../viewer-package/src/core/toolpath_encoding.js'
 
 const ROLE_OF = (v) => v & 15, TOOL_OF = (v) => v >>> 4
 
@@ -205,5 +207,89 @@ console.log('  ok: file palette, per-tool filament, T>254 opcodes, export round 
   assert.deepStrictEqual(extrusionBox(previewTop), extrusionBox(kernelTop), 'and their place: the preview and the kernel stream agree')
   assert.ok(previewStats.filament_mm > sliced.stats.filament_mm + 4.9, 'the figures count the start line too (5 mm of it)')
   console.log('  ok: preview read back from the exported G-code, start line included, in the slice frame')
+}
+
+// ── (4) CNC dialect detection, modal parser, arcs, canned cycles, encoding & time estimate ───────
+{
+  assert.strictEqual(detectGcodeDialect('G0 X0\nM3 S12000\nG1 X10 F500\n', { filename: 'part.nc' }), 'cnc')
+  assert.strictEqual(detectGcodeDialect('G1 X10 E1.2\n', { filename: 'part.nc', dialect: 'fff' }), 'fff')
+  assert.strictEqual(detectGcodeDialect('(M3 in comment)\nG1 X10 Y10 E0.5\n'), 'fff')
+  assert.strictEqual(detectGcodeDialect('G21 G90\nM3 S10000\nG1 Z-2 F200\nG1 X20 F600\n'), 'cnc')
+
+  // GRBL without E, descending pocket, modal continuation, ; OP markers, time estimate
+  const grbl = [
+    'G21 G90 G17',
+    'M3 S12000',
+    '; OP 0 Facing',
+    'G0 X0 Y0 Z5',
+    'G1 Z-1 F300',
+    'X20 F600',
+    'Y20',
+    'X0',
+    'Y0',
+    '; OP 1 Pocket',
+    'G0 Z5',
+    'G1 Z-2 F300',
+    'X10 Y10 F600',
+    'G4 P1.5',
+    'M5',
+  ].join('\n')
+  const cnc = parseGcode(grbl, { dialect: 'cnc', rapidRate: 3000 })
+  assert.strictEqual(cnc.formatVersion, TOOLPATH_FORMAT_CNC)
+  assert.strictEqual(cnc.layers.length, 2, 'two ; OP sections')
+  assert.strictEqual(cnc.incompletePreview, false)
+  assert.ok(cnc.stats.path_segments > 0, 'cuts without E are recorded as cut segments')
+  assert.strictEqual(ROLE_OF(cnc.layers[0].paths[3]), ROLE.TRAVEL, 'G0 is TRAVEL')
+  assert.strictEqual(ROLE_OF(cnc.layers[0].paths[8 + 3]), ROLE.PLUNGE, 'pure -Z G1 is PLUNGE')
+  assert.strictEqual(ROLE_OF(cnc.layers[0].paths[16 + 3]), ROLE.CUT, 'modal XY move is CUT')
+  assert.ok(cnc.stats.timeEstimate.feed_seconds > 0, 'feed time computed')
+  assert.ok(cnc.stats.timeEstimate.rapid_seconds > 0, 'rapid time computed from rapidRate')
+  assert.ok(Math.abs(cnc.stats.timeEstimate.dwell_seconds - 1.5) < 1e-6, 'dwell time computed')
+
+  // G91 incremental + G20 inches
+  const incInch = parseGcode('G20 G91\nM3 S1000\nG1 X1 Y0 F10\n', { dialect: 'cnc' })
+  assert.ok(Math.abs(incInch.layers[0].paths[4] - 25.4) < 1e-4, 'G20 scales 1 inch to 25.4 mm')
+
+  // R-form arc vs I/J arc in G17, plus negative R major arc, G18, G19, and helical arc
+  const arcR = parseGcode('G21 G90 G17\nM3\nG0 X10 Y0 Z0\nG3 X0 Y10 R10 F500\n', { dialect: 'cnc' })
+  const arcIJ = parseGcode('G21 G90 G17\nM3\nG0 X10 Y0 Z0\nG3 X0 Y10 I-10 J0 F500\n', { dialect: 'cnc' })
+  assert.strictEqual(arcR.layers[0].paths.length, arcIJ.layers[0].paths.length, 'R-form and IJ-form match segment count')
+  const arcNegR = parseGcode('G21 G90 G17\nM3\nG0 X10 Y0\nG3 X0 Y10 R-10 F500\n', { dialect: 'cnc' })
+  assert.ok(arcNegR.stats.cut_length_mm > arcR.stats.cut_length_mm * 2, 'negative R produces major arc')
+  const arcG18 = parseGcode('G21 G90 G18\nM3\nG0 X10 Y0 Z0\nG2 X0 Y0 Z10 I-10 K0 F500\n', { dialect: 'cnc' })
+  assert.ok(arcG18.stats.cut_length_mm > 15, 'G18 XZ arc')
+  const arcG19 = parseGcode('G21 G90 G19\nM3\nG0 X0 Y10 Z0\nG3 X0 Y0 Z10 J-10 K0 F500\n', { dialect: 'cnc' })
+  assert.ok(arcG19.stats.cut_length_mm > 15, 'G19 YZ arc')
+  const helix = parseGcode('G21 G90 G17\nM3\nG0 X10 Y0 Z0\nG3 X10 Y0 Z-5 I-10 J0 F500\n', { dialect: 'cnc' })
+  assert.ok(helix.stats.cut_length_mm > 2 * Math.PI * 10, 'full-circle helical arc')
+
+  // Canned cycles G81 / G83 with repeats L, G98/G99, G80
+  const drill = parseGcode('G21 G90\nM3\nG0 X0 Y0 Z10\nG98 G83 X5 Y5 Z-6 R2 Q2 L2 F200\nX15 Y5\nG80\n', { dialect: 'cnc' })
+  assert.strictEqual(drill.incompletePreview, false)
+  assert.ok(drill.stats.path_segments >= 9, 'G83 pecks expanded into plunge segments')
+
+  // Unknown offset & unsupported commands -> incompletePreview diagnostics
+  const bad = parseGcode('G21 G90\nG55\nG41 D1\nM98 P100\nG1 X10 F100\n', { dialect: 'cnc' })
+  assert.strictEqual(bad.incompletePreview, true)
+  assert.ok(bad.diagnostics.some(d => d.type === 'unknown_offset'), 'G55 without offset diagnosed')
+  assert.ok(bad.diagnostics.some(d => d.type === 'unsupported_command' && d.code === 'G41'), 'G41 diagnosed')
+  assert.ok(bad.diagnostics.some(d => d.type === 'unsupported_command' && d.code === 'M98'), 'M98 diagnosed')
+
+  // Files without ; OP markers grouped by tool change
+  const noMarkers = parseGcode('G21 G90\nT1 M6\nM3\nG1 X10 F300\nT2 M6\nG1 X20 F300\n', { dialect: 'cnc', toolChangeSeconds: 10 })
+  assert.strictEqual(noMarkers.operations.length, 2, 'grouped by M6 tool change')
+  assert.strictEqual(noMarkers.stats.timeEstimate.tool_change_seconds, 20)
+
+  // buildSegmentData CNC mode supports >255 operations (Uint16Array) and detects overflow
+  const op300 = encodeRole(ROLE.CUT, 300)
+  const segData = buildSegmentData([{ z: 0, paths: Float32Array.from([0, 0, 0, op300, 10, 0, 0, op300]), widths: Float32Array.from([3]) }], 3, { cnc: true })
+  assert.strictEqual(segData.formatVersion, TOOLPATH_FORMAT_CNC)
+  assert.strictEqual(segData.meta.vTool[0], 300, 'CNC vTool holds >255 operation index')
+  assert.strictEqual(segData.encodingOverflow, false)
+  const overflowEnc = encodeRole(ROLE.CUT, MAX_CNC_OP_INDEX + 1)
+  const ovData = buildSegmentData([{ z: 0, paths: Float32Array.from([0, 0, 0, overflowEnc, 10, 0, 0, overflowEnc]), widths: Float32Array.from([3]) }], 3, { cnc: true })
+  assert.strictEqual(ovData.encodingOverflow, true, 'overflow detected')
+
+  console.log('  ok: CNC dialect, modal state, arcs, G81/G83, diagnostics, encoding & time estimate')
 }
 console.log('gcode_parse: ALL OK')

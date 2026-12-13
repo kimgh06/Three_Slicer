@@ -165,21 +165,36 @@ export default function PrinterCard({ catalog, bedWidth, bedDepth, nozzleDia, pl
               + (plateScope ? ' — in plate scope this routes THIS plate only' : '')}>
             <option value="FFF">FFF (filament)</option>
             <option value="SLA">SLA (resin)</option>
+            <option value="CNC">CNC (milling)</option>
           </select>
         </Field>
-        <Field label="Model">
-          <select value={currentModel?.[0] ?? ''} onChange={e => pickModel(e.target.value)}
-            data-testid="printer-model" title="Loads this printer's profile (motion limits, bed, nozzle) from the upstream vendor data">
-            <option value="">{!pickMatchesTech && currentModel ? `Inherited: ${currentModel[1].model} (${vendorTech(currentModel[1].vendor)})` : 'Custom (defaults)'}</option>
-            {shownVendors.map(([vendor]) => (
-              <optgroup key={vendor} label={vendor}>
-                {[...models.entries()].filter(([, m]) => m.vendor === vendor)
-                  .map(([key, m]) => <option key={key} value={key}>{m.model}</option>)}
-              </optgroup>
-            ))}
-          </select>
-        </Field>
-        {variants.length > 1 && (
+        {tech !== 'CNC' && (
+          <Field label="Model">
+            <select value={currentModel?.[0] ?? ''} onChange={e => pickModel(e.target.value)}
+              data-testid="printer-model" title="Loads this printer's profile (motion limits, bed, nozzle) from the upstream vendor data">
+              <option value="">{!pickMatchesTech && currentModel ? `Inherited: ${currentModel[1].model} (${vendorTech(currentModel[1].vendor)})` : 'Custom (defaults)'}</option>
+              {shownVendors.map(([vendor]) => (
+                <optgroup key={vendor} label={vendor}>
+                  {[...models.entries()].filter(([, m]) => m.vendor === vendor)
+                    .map(([key, m]) => <option key={key} value={key}>{m.model}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </Field>
+        )}
+        {tech === 'CNC' && (
+          <Field label="Dialect">
+            <select
+              value={settings?.cnc_machine?.dialect ?? 'grbl'}
+              onChange={e => setSettings(s => ({ ...s, cnc_machine: { ...(s?.cnc_machine ?? {}), dialect: e.target.value } }))}
+              data-testid="cnc-dialect"
+            >
+              <option value="grbl">GRBL 1.1</option>
+              <option value="linuxcnc">LinuxCNC</option>
+            </select>
+          </Field>
+        )}
+        {tech !== 'CNC' && variants.length > 1 && (
           <Field label="Nozzle">
             <select value={picked} onChange={e => apply(e.target.value)} data-testid="printer-nozzle">
               {variants.map(v => <option key={v.name} value={v.name}>{v.nozzle} mm</option>)}
@@ -236,7 +251,7 @@ export default function PrinterCard({ catalog, bedWidth, bedDepth, nozzleDia, pl
       {tech !== 'SLA' && (!motionPanel || plateScope) && (
         <Field label="Motion">
           <b data-testid="motion-source"
-             title={(edited.length > 0 && `Edited: ${edited.join(', ')}`) || 'Machine limits are at their defaults'}>
+             title={edited.length > 0 && `Edited: ${edited.join(', ')}` || 'Machine limits are at their defaults'}>
             {edited.length > 0 && `Custom (${edited.length})`}{edited.length === 0 && 'Default'}
           </b>
         </Field>

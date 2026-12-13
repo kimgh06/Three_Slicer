@@ -57,7 +57,7 @@ export function ignoredKernelSettings(settings: SlicerSettings | null | undefine
 export const KERNEL_PATTERNS: string[]
 
 /** Which slicing technology the settings map's printer profile declares. Defaults to FFF. */
-export function printerTechnology(settings: SlicerSettings | null | undefined): 'FFF' | 'SLA'
+export function printerTechnology(settings: SlicerSettings | null | undefined): 'FFF' | 'SLA' | 'CNC'
 
 /**
  * Settings map -> SLA (resin) slice params for the pure-JS contour slicer + the display geometry the SL1 raster

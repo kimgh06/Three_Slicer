@@ -99,7 +99,7 @@ export function warmLoaderFor(name) {
 // Built-in formats. registerLoader() appends extensions here (the file dialog / drag-and-drop filters read this).
 export const SUPPORTED_EXT = ['stl', 'obj', '3mf', 'amf', 'ply']
 // Print jobs, not meshes: model_load routes them to the G-code preview (openGcodePlates).
-export const GCODE_EXTS = ['gcode', 'gco', 'g']
+export const GCODE_EXTS = ['gcode', 'gco', 'g', 'nc', 'tap']
 // The resin archive, not a mesh either: model_load routes it to the raster-preview import (importSl1).
 export const SL1_EXT = 'sl1'
 // Everything the viewport opens: the mesh loaders, the resin archive and print jobs. A function because

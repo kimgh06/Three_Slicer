@@ -38,6 +38,9 @@ buildSegmentData(layers, defaultLineWidth) -> SegmentData
 
 Roles 1–11 are: 1 wall, 2 sparse infill, 3 solid infill, 4 skirt/brim, 5 support, 6 raft, 7 gap fill,
 8 thin wall, 9 bridge, 10 ironing, 11 prime tower.
+Roles 12–14 are reserved for CNC (`formatVersion = 2`): 12 cut, 13 plunge, 14 lead (ramp, helix, lead-in/out).
+Role 15 remains free. Under CNC, the upper bits (`enc >>> 4`) store the **operation index** (`0 .. 65535`),
+validated against overflow (`MAX_CNC_OP_INDEX = 65535`) and never reinterpreted as an FFF/SLA tool index.
 
 Layer height is not in the input. Derive it as the gap to the previous layer's `z`, falling back to a
 sensible default for the first layer.
@@ -69,7 +72,7 @@ being rewritten (`core/toolpath_views.js`, `use_move_scrub.js`). Everything else
 | Channel | Type | Contents |
 | --- | --- | --- |
 | `vType` | Uint8Array | the **decoded** role (`enc & 15`), never raw `enc` |
-| `vTool` | Uint8Array | the decoded tool (`enc >>> 4`); untooled input decodes to 0 |
+| `vTool` | Uint8Array / Uint16Array | the decoded tool (`enc >>> 4`) for FFF/SLA (`Uint8Array`), or operation index (`0..65535`, `Uint16Array`) for CNC; untooled input decodes to 0 |
 | `vWidth` | Float32Array | bead width, mm, always > 0 |
 | `vHeight` | Float32Array | bead height, mm, always > 0 |
 | `vLayer` | Int32Array | layer index, `0 .. layerCount-1` |

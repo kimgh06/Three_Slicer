@@ -21,17 +21,26 @@ function supportOf(s) {
   return { engine: s.support_engine, reason: s.support_engine_reason ?? null, gpuMs: s.support_gpu?.totalMs ?? null }
 }
 export function statsFromKernel(s, throughput = null) {
-  return {
+  const out = {
     contour: contourOf(s),
     support: supportOf(s),
-    layers: s.layers, segments: s.path_segments, filament: s.filament_mm, timeSec: s.time_estimate,
+    layers: s.layers, segments: s.path_segments, filament: s.filament_mm ?? 0, timeSec: s.time_estimate,
     engine: s.time_engine, limits: s.machine_limits, throughput,
     overBedBy: { x: s.over_bed_x ?? 0, y: s.over_bed_y ?? 0, z: s.over_bed_z ?? 0 },
-    // true = the model itself is off the bed, not just what was printed around it. slice_sla reports only
-    //  `over_bed`, which IS the model verdict (prepare_model, before supports exist) — reading the absent
-    //  over_bed_model as false there mislabelled a mispositioned model as "support/skirt/brim".
-    overBedModel: s.sla ? true : !!s.over_bed_model,
-    // A resin slice's own figures ride along; the card switches its filament line on `sla`.
-    ...(s.sla ? { sla: true, resinMl: s.resin_ml ?? 0 } : {}),
+    overBedModel: Boolean(s.sla || s.over_bed_model),
   }
+  if (s.sla) {
+    out.sla = true
+    out.resinMl = s.resin_ml ?? 0
+  }
+  if (s.cnc || s.cut_length_mm !== undefined) {
+    out.cnc = true
+    out.operations = s.operations ?? s.layers ?? 0
+    out.cut_length_mm = s.cut_length_mm ?? 0
+    if (s.rapid_length_mm !== undefined) out.rapid_length_mm = s.rapid_length_mm
+    if (s.tool_changes !== undefined) out.tool_changes = s.tool_changes
+    if (s.timeEstimate) out.timeEstimate = s.timeEstimate
+    if (s.validationStatus) out.validationStatus = s.validationStatus
+  }
+  return out
 }

@@ -7,7 +7,7 @@ import { isClick } from '../core/click.js'; import { seatShift } from '../core/m
 import { createSceneTools, applyNegativeLook } from './scene_tools.js'
 import { platePosition, plateIndexAtXZ, plateLayoutHetero, nextPlacement } from '../core/plate_layout.js'; import { uniformPlateDims } from '../core/plate_settings.js'; import { makeSlaRaster } from './sla_raster.js'
 import { buildMergedSTL, exportObjects } from '../core/model_geometry.js'; import { towerSelectionRule } from '../core/tower_layout.js'
-import { buildOverhangGeometry } from './overhang_view.js'; import { makeNozzleMarker } from './nozzle_marker.js'; import { rebuildPlates, followPlateLayout, refitCameraToPlates, fitCameraDepth } from './plate_scene.js'; import { DEPTH_NEAR, DEPTH_FAR } from '../core/camera_depth.js'
+import { buildOverhangGeometry } from './overhang_view.js'; import { makeNozzleMarker } from './nozzle_marker.js'; import { makeCncStockOverlay } from './cnc_stock_overlay.js'; import { rebuildPlates, followPlateLayout, refitCameraToPlates, fitCameraDepth } from './plate_scene.js'; import { DEPTH_NEAR, DEPTH_FAR } from '../core/camera_depth.js'
 import { createScaleBox, clampMeshScale } from './scale_box.js'; import { fitGizmoToSelection } from './gizmo_fit.js'; import { createBodyDrag } from './body_drag.js'; import { gridRaycast } from './grid_raycast.js'; import { createFineTransform } from './fine_transform.js'
 import { createBoxSelect } from './box_select.js'
 import { createPaintInput } from './paint_input.js'
@@ -114,7 +114,7 @@ export function useThreeScene(deps) {
     //  Upstream: flying (minZ>0) snaps to the bed, sinking (minZ<0) is kept down to SINKING_Z_THRESHOLD. **Difference (documented)**: our kernel
     //  cannot slice negative z, so sinking is unsupported -> any minZ≠0 snaps to 0 in either direction. World bbox minY (three height) -> 0.
     const _seatBox = new THREE.Box3()
-    const seatMesh = (m) => { if (!m) return; m.updateMatrixWorld(true); _seatBox.setFromObject(m); const shift = seatShift(_seatBox.min.y, m.userData); if (Number.isFinite(shift) && Math.abs(shift) > 1e-4) { m.position.y -= shift; m.updateMatrixWorld(true) } }
+    const seatMesh = (m) => { if (!m || deps.techRef?.current === 'CNC') return; m.updateMatrixWorld(true); _seatBox.setFromObject(m); const shift = seatShift(_seatBox.min.y, m.userData); if (Number.isFinite(shift) && Math.abs(shift) > 1e-4) { m.position.y -= shift; m.updateMatrixWorld(true) } }
     // The kernel's paint overlay is one mesh per state across every object the selector holds, so it cannot follow
     //  one dragged object: the paint module draws per object for the drag instead (support_paint.js beginPaintDrag).
     transform.addEventListener('objectChange', () => {
@@ -592,7 +592,7 @@ export function useThreeScene(deps) {
       invalidate()
     }
 
-    const slaRaster = makeSlaRaster(toolpathGroup, invalidate); const nozzle = makeNozzleMarker(toolpathGroup, invalidate)   // sla_raster.js / nozzle_marker.js
+    const slaRaster = makeSlaRaster(toolpathGroup, invalidate); const nozzle = makeNozzleMarker(toolpathGroup, invalidate); const cncOverlay = makeCncStockOverlay(scene, invalidate)   // sla_raster.js / nozzle_marker.js / cnc_stock_overlay.js
 
     apiRef.current = {
       /** SLA preview: replace the outline toolpath with SOLID meshes — the plate's model geometry (lifted by
@@ -785,7 +785,7 @@ export function useThreeScene(deps) {
       //  (The upstream ensure_on_bed sinking allowance [allow_negative_z] is out of scope — we only seat by -min_z.)
       placeOnBed: () => { for (const o of objectsRef.current) if (!o.negative && (!o.keepHeight || selection.has(o.mesh))) o.mesh.position.y = 0; if (selected) transform.update?.() },
       onSliced: () => { objectsGroup.visible = false; clearSelection(); paint() },
-      showObjects: () => { objectsGroup.visible = true },
+      showObjects: () => { objectsGroup.visible = true }, setCncOverlay: (p) => cncOverlay.update(p),
       // Footprint + height of everything currently on the plate, in the same coordinates the tower box uses.
       modelBounds: (plateIdx = null) => {
         let objs = objectsRef.current.filter(o => o.visible !== false)
@@ -795,7 +795,7 @@ export function useThreeScene(deps) {
         const box = new THREE.Box3()
         for (const m of meshes) { m.updateMatrixWorld(true); box.expandByObject(m) }
         if (!Number.isFinite(box.min.x)) return null
-        return { minX: box.min.x, maxX: box.max.x, minY: -box.max.z, maxY: -box.min.z, height: box.max.y - box.min.y }
+        return { minX: box.min.x, maxX: box.max.x, minY: -box.max.z, maxY: -box.min.z, minZ: box.min.y, maxZ: box.max.y, height: box.max.y - box.min.y }
       },
       // The export's view of a plate's objects (plate_snapshot.js): the printer thumbnail and the top-down footprint.
       renderThumbnail: (plateIdx, width, height) => renderPlateThumbnail(THREE, three.current,
@@ -871,7 +871,7 @@ export function useThreeScene(deps) {
         // Per rendered frame, not per change: the handles are sized in screen pixels, so they have to be re-sized
         //  whenever the camera moves, and that is exactly the set of frames that get drawn.
         scaleBox.update(canvasModeRef.current === 'preview' ? null : scaleBoxTarget(), gizmoMode === 'scale')
-        for (const c of toolpathGroup.children) if (c.visible && c.userData.updateImpostor?.(camera, renderer.domElement.height, renderer)) renderPending = true
+        for (const c of toolpathGroup.children) if (c.visible && c.userData.updateImpostor?.(camera, renderer.domElement.height / Math.max(1, renderer.getPixelRatio()), renderer)) renderPending = true
         toolpathGroup.traverseVisible(object => object.userData.updateLod?.(camera, renderer.domElement.height))   // per-plate LOD (toolpath_mesh.js)
         fitCameraDepth(three.current); renderer.render(scene, camera)   // the depth range reaches the whole plate layout
       }
@@ -885,7 +885,7 @@ export function useThreeScene(deps) {
       renderer.domElement.removeEventListener('pointerdown', onRmbDown); renderer.domElement.removeEventListener('pointerup', onRmbUp); renderer.domElement.removeEventListener('contextmenu', onCtxMenu)
       renderer.domElement.removeEventListener('dblclick', onDblClick); renderer.domElement.removeEventListener('wheel', onWheel, { capture: true })
       window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onUp)
-      clearSlaPreview()
+      clearSlaPreview(); cncOverlay.dispose()
       apiRef.current = null
       transform.detach(); transform.dispose(); orbit.dispose(); scaleBox.dispose(); boxSelect.dispose()
       scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose() })
