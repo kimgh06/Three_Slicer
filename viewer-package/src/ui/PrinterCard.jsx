@@ -22,6 +22,7 @@ export default function PrinterCard({ catalog, bedWidth, bedDepth, nozzleDia, pl
   // The vendor catalog is injected (core/catalog.js): this package ships none, a host hands in three-slicer's
   //  bundled one or, with its own fleet, its own. Every lookup below reads from it.
   const { printerKeys, printersByVendor, printerSettings, printerDefaultPreset, printerDefaultBedType, printerTechByVendor, processPresets } = resolveCatalog(catalog)
+  const [motionOpen, setMotionOpen] = useState(false)
   const scoped = cardScope({ settings: globalSettings, setSettings: setGlobalSettings, plateSettings, setPlateSettings, plateCount, selectedPlate, settingsScope })
   const plateScope = scoped.plateScope
   const settings = scoped.settings, setSettings = setGlobalSettings ? scoped.setSettings : null
@@ -224,17 +225,19 @@ export default function PrinterCard({ catalog, bedWidth, bedDepth, nozzleDia, pl
           The EDITOR also steps back in plate scope: the host bound it to the GLOBAL pair, so editing it there
           wrote global values under a "Plate N" heading (measured: machine_max_speed_x 123 leaked). The info
           row remains — `edited` reads the scoped map, so it reports THIS plate's truth. */}
-      {tech === 'SLA' ? null : (motionPanel && !plateScope) ? (
-        <details className="sc-fold" data-testid="motion-fold">
-          <summary><span className="sc-fold-lbl">Motion</span><b data-testid="motion-source">{edited.length ? `Custom (${edited.length})` : 'Default'}</b></summary>
-          {/* Own wrapper: ShadowHost's own element is display:contents, so it cannot carry the scroll box */}
-          <div className="sc-fold-body">{motionPanel}</div>
+      {tech !== 'SLA' && motionPanel && !plateScope && (
+        <details className="sc-fold" data-testid="motion-fold" onToggle={e => setMotionOpen(e.currentTarget.open)}>
+          <summary><span className="sc-fold-lbl">Motion</span><b data-testid="motion-source">{edited.length > 0 && `Custom (${edited.length})`}{edited.length === 0 && 'Default'}</b></summary>
+          {/* Own wrapper: ShadowHost's own element is display:contents, so it cannot carry the scroll box.
+              Mounted lazily on open so the collapsed Motion SettingsPanel does not bloat the initial DOM. */}
+          {motionOpen && <div className="sc-fold-body">{motionPanel}</div>}
         </details>
-      ) : (
+      )}
+      {tech !== 'SLA' && (!motionPanel || plateScope) && (
         <Field label="Motion">
           <b data-testid="motion-source"
-             title={edited.length ? `Edited: ${edited.join(', ')}` : 'Machine limits are at their defaults'}>
-            {edited.length ? `Custom (${edited.length})` : 'Default'}
+             title={(edited.length > 0 && `Edited: ${edited.join(', ')}`) || 'Machine limits are at their defaults'}>
+            {edited.length > 0 && `Custom (${edited.length})`}{edited.length === 0 && 'Default'}
           </b>
         </Field>
       )}

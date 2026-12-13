@@ -110,7 +110,7 @@ function EditableWidget({ def, optKey, settings, setSettings, disabled, customWi
   }
 }
 
-function EditableOptionRow({ schema, optKey, lineTitle, settings, setSettings, disabled, onOptionOpen, customWidgets, overridden, onRevertKey }) {
+const EditableOptionRow = React.memo(function EditableOptionRow({ schema, optKey, lineTitle, settings, setSettings, disabled, onOptionOpen, customWidgets, overridden, onRevertKey }) {
   if (optKey.startsWith('<')) return <div className="row custom"><span className="muted">⚙ Custom widget {optKey}</span></div>
   const def = schema[optKey]
   const cond = disabled ? disabled[optKey] : undefined
@@ -143,11 +143,30 @@ function EditableOptionRow({ schema, optKey, lineTitle, settings, setSettings, d
       </span>
     </div>
   )
+})
+
+function sameKeys(a, b) {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+function samePanelProps(prev, next) {
+  return prev.settings === next.settings
+    && prev.schema === next.schema
+    && prev.uiTree === next.uiTree
+    && prev.toggle === next.toggle
+    && prev.embedded === next.embedded
+    && prev.customWidgets === next.customWidgets
+    && prev.only?.builder === next.only?.builder
+    && prev.only?.page === next.only?.page
+    && sameKeys(prev.overriddenKeys, next.overriddenKeys)
 }
 
 // `only` pins the panel to one builder (optionally one page) and drops the search/group/page/mode chrome,
 //  so a host can embed a single page — e.g. the printer's Motion ability — inside another card.
-export default function SettingsPanel({ schema = leanSchema, uiTree = DEFAULT_TREE, toggle = UNBOUND_TOGGLE,
+function SettingsPanel({ schema = leanSchema, uiTree = DEFAULT_TREE, toggle = UNBOUND_TOGGLE,
   settings, setSettings, onOptionOpen, embedded = false, customWidgets, only, overriddenKeys, onRevertKey }) {
   const MAIN_BUILDERS = useMemo(() => mainBuilders(uiTree), [uiTree])
   const [builder, setBuilder] = useState(only?.builder ?? MAIN_BUILDERS[0] ?? '')
@@ -219,3 +238,5 @@ export default function SettingsPanel({ schema = leanSchema, uiTree = DEFAULT_TR
     </ShadowHost>
   )
 }
+
+export default React.memo(SettingsPanel, samePanelProps)

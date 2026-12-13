@@ -202,11 +202,17 @@ export function makeToolpath(THREE, data) {
     data,
     setVisibleLayers: (n) => setLayerRange(0, (n | 0) - 1),
     setTravelVisible: (visible) => { travLines.visible = !!visible },
-    /** color is Float32Array(nV*4) with the packed value in .r — computeColors' output shape. One instance
-     *  takes the colour of its first vertex; the two agree, since a segment is one colour. */
+    /** Accepts either compact Float32Array(nSeg) from computeSegmentColors or legacy Float32Array(nV*4)
+     *  from computeColors (packed value in .r). One instance takes its segment's color. */
     setColors: (color) => {
-      if (!color || color.length < nV * 4) return
-      for (let s = 0; s < nSeg; s++) iColor[s] = color[(s * 2) * 4]
+      if (!color) return
+      if (color.length === nSeg) {
+        iColor.set(color)
+      } else if (color.length >= nV * 4) {
+        for (let s = 0; s < nSeg; s++) iColor[s] = color[(s * 2) * 4]
+      } else {
+        return
+      }
       colorAttr.needsUpdate = true
       for (const entry of levels) {
         for (let j = 0; j < entry.source.length; j++) entry.colors[j] = iColor[entry.source[j]]
@@ -216,6 +222,7 @@ export function makeToolpath(THREE, data) {
     /** Call once per frame before rendering; viewportPixels is the drawing buffer's height. */
     updateLod,
     lodLevel: () => level,
+    isFullRange: () => fullRange,
     dispose: () => {
       for (const entry of levels) entry.mesh.geometry.dispose()
       geometry.dispose(); material.dispose()

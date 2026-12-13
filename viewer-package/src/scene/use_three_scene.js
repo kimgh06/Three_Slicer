@@ -871,8 +871,8 @@ export function useThreeScene(deps) {
         // Per rendered frame, not per change: the handles are sized in screen pixels, so they have to be re-sized
         //  whenever the camera moves, and that is exactly the set of frames that get drawn.
         scaleBox.update(canvasModeRef.current === 'preview' ? null : scaleBoxTarget(), gizmoMode === 'scale')
-        // Each plate's toolpath picks its level of detail for this camera (toolpath_mesh.js updateLod).
-        toolpathGroup.traverseVisible(object => object.userData.updateLod?.(camera, renderer.domElement.height))
+        for (const c of toolpathGroup.children) if (c.visible && c.userData.updateImpostor?.(camera, renderer.domElement.height, renderer)) renderPending = true
+        toolpathGroup.traverseVisible(object => object.userData.updateLod?.(camera, renderer.domElement.height))   // per-plate LOD (toolpath_mesh.js)
         fitCameraDepth(three.current); renderer.render(scene, camera)   // the depth range reaches the whole plate layout
       }
     }
