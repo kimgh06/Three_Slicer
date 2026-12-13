@@ -1,6 +1,7 @@
 import React from 'react'
 import { UNKNOWN_COLOR } from '../core/viewer_defaults.js'
 import { contourEngineText, supportEngineText } from '../core/gpu_acceleration.js'
+import { cncDiagnosticHint } from 'three-slicer-viewer/settings'
 
 export const hms = (seconds) => {
   const s = Math.round(seconds)
@@ -37,6 +38,16 @@ export default function StatsCard({ stats, overBed, overBedText, overBedModel = 
         {stats.validationStatus && (
           <div data-testid="cnc-validation-status">Validation <b>{stats.validationStatus}</b></div>
         )}
+        {Array.isArray(stats.diagnostics) && stats.diagnostics.slice(0, 3).map((d, i) => {
+          const hint = cncDiagnosticHint(d.code)
+          let prefix = '⚠'
+          if (d.blocking) prefix = '⛔'
+          return (
+            <div key={`${d.code}-${i}`} className="sc-sub" data-testid={`cnc-diag-${i}`} title={hint}>
+              {prefix} {d.code}: {d.message}{hint && ` — ${hint}`}
+            </div>
+          )
+        })}
         {te && Number.isFinite(te.total_seconds) && te.total_seconds > 0 && (
           <div data-testid="cnc-time" title={te.disclaimer ?? ''}>
             ⏱ Est. machining <b>{hms(te.total_seconds)}</b>

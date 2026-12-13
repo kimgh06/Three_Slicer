@@ -9,7 +9,7 @@ export const CNC_OP_TYPES = Object.freeze([
 
 const OP_FIELDS = {
   face: ['id', 'enabled', 'type', 'toolId', 'topHeight', 'bottomHeight', 'stepdown', 'stepover', 'feed', 'plunge', 'rpm', 'axialAllowance', 'tolerance'],
-  profile: ['id', 'enabled', 'type', 'toolId', 'region', 'side', 'topHeight', 'bottomHeight', 'stepdown', 'feed', 'plunge', 'rpm', 'entryMode', 'radialAllowance', 'axialAllowance', 'tabs', 'tolerance'],
+  profile: ['id', 'enabled', 'type', 'toolId', 'region', 'side', 'topHeight', 'bottomHeight', 'stepdown', 'feed', 'plunge', 'rpm', 'entryMode', 'radialAllowance', 'axialAllowance', 'tabs', 'autoTabCount', 'autoTabWidth', 'autoTabHeight', 'tolerance'],
   pocket: ['id', 'enabled', 'type', 'toolId', 'region', 'pattern', 'topHeight', 'bottomHeight', 'stepdown', 'stepover', 'feed', 'plunge', 'rpm', 'entryMode', 'radialAllowance', 'axialAllowance', 'tolerance'],
   drill: ['id', 'enabled', 'type', 'toolId', 'region', 'topHeight', 'bottomHeight', 'peckDepth', 'plunge', 'rpm'],
   rough3d: ['id', 'enabled', 'type', 'toolId', 'region', 'topHeight', 'bottomHeight', 'stepdown', 'stepover', 'feed', 'plunge', 'rpm', 'radialAllowance', 'axialAllowance', 'tolerance'],
@@ -49,7 +49,7 @@ export function defaultCncSetup() {
   return {
     stockMode: 'margin',
     stockMargin: 2,
-    stockMargins: { left: 2, right: 2, front: 2, back: 2, top: 2, bottom: 2 },
+    stockMargins: { left: 2, right: 2, front: 2, back: 2, top: 2, bottom: 0 },
     stockMaterial: 'aluminum_6061',
     wcsXY: 'front-left',
     wcsZFace: 'top',

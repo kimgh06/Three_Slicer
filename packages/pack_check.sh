@@ -159,6 +159,10 @@ import {
   type PresetType, type ReadPresetResult,
 } from 'three-slicer/settings'
 import { presetKeys } from 'three-slicer/data'
+import {
+  defaultCncSetup, defaultCncTool, defaultCncOperation, cncFeedsPreset, cncDiagnosticHint,
+  type CncTool, type CncOperation,
+} from 'three-slicer-viewer/settings'
 import { createSlicerClient, type SlicerClient } from 'three-slicer/client'
 import type { SlicerRequest, SlicerResponse } from 'three-slicer/worker'
 
@@ -181,6 +185,11 @@ export async function main(buf: ArrayBuffer) {
   const data = buildSegmentData([], 0.42)
   const c = computeColors(data, VIEW_TYPES[0].key, { firstLayerSpeed: 20 })
   const pages = uiTree[Object.keys(uiTree)[0]][0].groups[0].options.length
+  const cncTool: CncTool = defaultCncTool()
+  const cncOp: CncOperation = defaultCncOperation('profile', cncTool.id)
+  const cncSetup = defaultCncSetup()
+  const cncFeed: number = cncFeedsPreset(cncSetup.stockMaterial, cncTool).feed
+  const cncHint: string = cncDiagnosticHint('CNC_DEPTH_EXCEEDS_FLUTE')
   const materials: FilamentPreset[] = (await filamentPresets()).listFor('Bambu Lab X1 Carbon 0.4 nozzle')
   const material: string = materials[0].type
 

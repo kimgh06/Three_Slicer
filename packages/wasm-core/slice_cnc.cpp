@@ -273,6 +273,9 @@ struct CncOp {
   std::vector<CncHole> holes;
   Paths explicitRegion;
   std::vector<CncTab> tabs;
+  int autoTabCount = 0;
+  double autoTabWidth = 5.0;
+  double autoTabHeight = 2.0;
 };
 
 // ---- Geometry helpers --------------------------------------------------------------------------
@@ -398,11 +401,71 @@ void emit_closed_loop(std::vector<CncMotion>& out,
                       double clearance_z, double retract_z,
                       double feed, double plunge_feed,
                       int op_idx, int tool_num,
-                      const std::vector<CncTab>& tabs, double tab_top_z) {
+                      const std::vector<CncTab>& tabs, double tab_top_z,
+                      const std::string& entry_mode = "plunge",
+                      double tool_dia = 6.0,
+                      double entry_top_z = 0.0) {
   if (loop.size() < 2) return;
   double sx = from_clip(loop[0].x());
   double sy = from_clip(loop[0].y());
-  add_transfer(out, cx, cy, cz, has_pos, sx, sy, z, clearance_z, retract_z, plunge_feed, op_idx, tool_num);
+  double start_z = std::min(retract_z, entry_top_z);
+  if ((entry_mode == "ramp" || entry_mode == "helix") && start_z > z + CNC_EPS) {
+    // Rapid to XY and descend to entry_top_z in air, then ramp/helix in CNC_ROLE_LEAD
+    add_transfer(out, cx, cy, cz, has_pos, sx, sy, start_z, clearance_z, retract_z, plunge_feed, op_idx, tool_num);
+    double dz_total = start_z - z;
+    if (entry_mode == "helix") {
+      double rh = std::max(0.25, std::min(tool_dia * 0.25, 1.5));
+      double pitch = std::max(0.25, std::min(1.0, tool_dia * 0.2));
+      int turns = std::max(1, static_cast<int>(std::ceil(dz_total / pitch)));
+      int segs_per_turn = 16;
+      int total_segs = turns * segs_per_turn;
+      double hcx = sx - rh;
+      double hcy = sy;
+      double px = sx;
+      double py = sy;
+      double pz = start_z;
+      for (int k = 1; k <= total_segs; ++k) {
+        double frac = static_cast<double>(k) / static_cast<double>(total_segs);
+        double ang = frac * turns * 2.0 * M_PI;
+        double nx = hcx + rh * std::cos(ang);
+        double ny = hcy + rh * std::sin(ang);
+        double nz = start_z - dz_total * frac;
+        out.push_back({px, py, pz, nx, ny, nz, CNC_ROLE_LEAD, plunge_feed, op_idx, tool_num});
+        px = nx; py = ny; pz = nz;
+      }
+      cx = sx; cy = sy; cz = z;
+    } else {
+      // Contour ramp at ~4 deg slope along the loop
+      double tan_slope = 0.07; // ~4 degrees
+      double cur_z = start_z;
+      double px = sx;
+      double py = sy;
+      for (int pass = 0; pass < 8 && cur_z > z + CNC_EPS; ++pass) {
+        for (size_t i = 0; i < loop.size() && cur_z > z + CNC_EPS; ++i) {
+          const IntPoint& b = loop[(i + 1) % loop.size()];
+          double bx = from_clip(b.x());
+          double by = from_clip(b.y());
+          double seg_len = std::hypot(bx - px, by - py);
+          if (seg_len < CNC_EPS) continue;
+          double max_drop = seg_len * tan_slope;
+          double next_z = cur_z - max_drop;
+          if (next_z < z) next_z = z;
+          out.push_back({px, py, cur_z, bx, by, next_z, CNC_ROLE_LEAD, plunge_feed, op_idx, tool_num});
+          px = bx; py = by; cur_z = next_z;
+        }
+      }
+      if (cur_z > z + CNC_EPS) {
+        out.push_back({px, py, cur_z, px, py, z, CNC_ROLE_LEAD, plunge_feed, op_idx, tool_num});
+        cur_z = z;
+      }
+      if (std::hypot(px - sx, py - sy) > CNC_EPS) {
+        out.push_back({px, py, z, sx, sy, z, CNC_ROLE_LEAD, feed, op_idx, tool_num});
+      }
+      cx = sx; cy = sy; cz = z;
+    }
+  } else {
+    add_transfer(out, cx, cy, cz, has_pos, sx, sy, z, clearance_z, retract_z, plunge_feed, op_idx, tool_num);
+  }
   for (size_t i = 0; i < loop.size(); ++i) {
     const IntPoint& a = loop[i];
     const IntPoint& b = loop[(i + 1) % loop.size()];
@@ -500,16 +563,57 @@ void generate_profile(const CncOp& op, const CncTool& tool, const Paths& region,
     return;
   }
 
+  std::vector<CncTab> active_tabs = op.tabs;
+  if (active_tabs.empty() && op.autoTabCount > 0 && !loops.empty()) {
+    // Place evenly spaced holding tabs along the longest profile loop
+    size_t best_idx = 0;
+    double best_perim = 0.0;
+    for (size_t li = 0; li < loops.size(); ++li) {
+      double perim = 0.0;
+      const Path& lp = loops[li];
+      for (size_t i = 0; i < lp.size(); ++i) {
+        const IntPoint& a = lp[i];
+        const IntPoint& b = lp[(i + 1) % lp.size()];
+        perim += std::hypot(from_clip(b.x() - a.x()), from_clip(b.y() - a.y()));
+      }
+      if (perim > best_perim) { best_perim = perim; best_idx = li; }
+    }
+    if (best_perim > CNC_EPS) {
+      const Path& lp = loops[best_idx];
+      int n_tabs = std::min(16, op.autoTabCount);
+      for (int ti = 0; ti < n_tabs; ++ti) {
+        double target = best_perim * (static_cast<double>(ti) + 0.5) / static_cast<double>(n_tabs);
+        double acc = 0.0;
+        for (size_t i = 0; i < lp.size(); ++i) {
+          const IntPoint& a = lp[i];
+          const IntPoint& b = lp[(i + 1) % lp.size()];
+          double ax = from_clip(a.x()), ay = from_clip(a.y());
+          double bx = from_clip(b.x()), by = from_clip(b.y());
+          double seg = std::hypot(bx - ax, by - ay);
+          if (acc + seg >= target && seg > CNC_EPS) {
+            double f = (target - acc) / seg;
+            active_tabs.push_back({ax + (bx - ax) * f, ay + (by - ay) * f, op.autoTabWidth, op.autoTabHeight});
+            break;
+          }
+          acc += seg;
+        }
+      }
+    }
+  }
+
   double tab_top_z = op.bottomHeight;
-  if (!op.tabs.empty()) tab_top_z = op.bottomHeight + op.tabs[0].height;
+  if (!active_tabs.empty()) tab_top_z = op.bottomHeight + active_tabs[0].height;
   auto zs = build_z_levels(op.topHeight, op.bottomHeight, op.stepdown);
   double cx = 0, cy = 0, cz = clearance_z;
   bool has_pos = false;
+  double prev_z = op.topHeight;
   for (double z : zs) {
     for (const auto& loop : loops) {
       emit_closed_loop(out, loop, z, cx, cy, cz, has_pos, clearance_z, retract_z,
-                       op.feed, op.plunge, op_idx, tool.number, op.tabs, tab_top_z);
+                       op.feed, op.plunge, op_idx, tool.number, active_tabs, tab_top_z,
+                       op.entryMode, tool.diameter, prev_z + 0.5);
     }
+    prev_z = z;
   }
   if (has_pos && cz < clearance_z - CNC_EPS) {
     out.push_back({cx, cy, cz, cx, cy, clearance_z, CNC_ROLE_TRAVEL, 0.0, op_idx, tool.number});
@@ -608,10 +712,13 @@ void generate_pocket(const CncOp& op, const CncTool& tool, const Paths& region,
         if (y > y_end) y = y_end;
       }
     } else {
+      double prev_z = op.topHeight;
+      if (z < op.topHeight) prev_z = std::min(op.topHeight, z + op.stepdown);
       for (const auto& ring : rings) {
         for (const auto& loop : ring) {
           emit_closed_loop(out, loop, z, cx, cy, cz, has_pos, clearance_z, retract_z,
-                           op.feed, op.plunge, op_idx, tool.number, no_tabs, op.bottomHeight);
+                           op.feed, op.plunge, op_idx, tool.number, no_tabs, op.bottomHeight,
+                           op.entryMode, tool.diameter, prev_z + 0.5);
         }
       }
     }
@@ -728,7 +835,13 @@ void generate_rough3d(const CncOp& op, const CncTool& tool, const ocl::STLSurf& 
   auto zs = build_z_levels(op.topHeight, op.bottomHeight, op.stepdown);
   double sampling = std::max(0.05, std::min(0.5, op.tolerance * 5.0));
   double stepover = std::max(0.1, op.stepover);
-  Path stock_rect = make_rect_path(stock_wcs.min[0], stock_wcs.min[1], stock_wcs.max[0], stock_wcs.max[1]);
+  // Air-cut reduction: clamp clearing box to model XY bbox + tool margin, intersected with stock_wcs
+  double pad = tool.diameter * 0.75 + op.radialAllowance;
+  double rx0 = std::max(stock_wcs.min[0], surf.bb.minpt.x - pad);
+  double ry0 = std::max(stock_wcs.min[1], surf.bb.minpt.y - pad);
+  double rx1 = std::min(stock_wcs.max[0], surf.bb.maxpt.x + pad);
+  double ry1 = std::min(stock_wcs.max[1], surf.bb.maxpt.y + pad);
+  Path stock_rect = make_rect_path(rx0, ry0, rx1, ry1);
 
   std::vector<Paths> protected_by_z(zs.size());
 #ifdef __EMSCRIPTEN_PTHREADS__
@@ -1280,6 +1393,9 @@ em::val slice_cnc(const em::val& stl_bytes,
           }
         }
       }
+      op.autoTabCount = static_cast<int>(ov.num_or("autoTabCount", 0.0));
+      op.autoTabWidth = ov.num_or("autoTabWidth", 5.0);
+      op.autoTabHeight = ov.num_or("autoTabHeight", 2.0);
       ops.push_back(op);
     }
   }

@@ -41,6 +41,7 @@ export function statsFromKernel(s, throughput = null) {
     if (s.tool_changes !== undefined) out.tool_changes = s.tool_changes
     if (s.timeEstimate) out.timeEstimate = s.timeEstimate
     if (s.validationStatus) out.validationStatus = s.validationStatus
+    if (Array.isArray(s.diagnostics)) out.diagnostics = s.diagnostics
   }
   return out
 }

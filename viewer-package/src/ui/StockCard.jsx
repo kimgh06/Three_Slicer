@@ -1,6 +1,6 @@
 import React from 'react'
 import { WCS_XY_KEYS, WCS_Z_FACES } from '../core/cnc_setup.js'
-import { defaultCncSetup } from 'three-slicer-viewer/settings'
+import { defaultCncSetup, CNC_MATERIALS } from 'three-slicer-viewer/settings'
 import { Section, Field } from './Section.jsx'
 import NumberField from './NumberField.jsx'
 
@@ -30,16 +30,21 @@ export default function StockCard({ settings, setSettings }) {
           <NumberField
             value={setup.stockMargin}
             step={0.5}
+            testId="cnc-stock-margin"
             onCommit={v => updateSetup({ stockMargin: Math.max(0, v) })}
           />
         </Field>
       )}
       <Field label="Material">
-        <input
-          type="text"
+        <select
           value={setup.stockMaterial}
+          data-testid="cnc-stock-material"
           onChange={e => updateSetup({ stockMaterial: e.target.value })}
-        />
+        >
+          {CNC_MATERIALS.map(m => (
+            <option key={m.id} value={m.id}>{m.label}</option>
+          ))}
+        </select>
       </Field>
       <Field label="WCS Origin XY">
         <select

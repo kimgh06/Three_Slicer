@@ -204,7 +204,7 @@ export default function PrinterCard({ catalog, bedWidth, bedDepth, nozzleDia, pl
         {/* FFF only: the process-preset artifact is FFF machinery, and on an SLA plate `picked` can still be
             the GLOBAL map's FFF printer leaking through the effective merge — offering its speed presets on a
             resin plate was the visible symptom. Resin quality lives on the Resin card (material presets). */}
-        {tech !== 'SLA' && presetNames.length > 0 && (
+        {tech === 'FFF' && presetNames.length > 0 && (
           <Field label="Quality">
             <select value={settings?.print_settings_id ?? ''} onChange={e => applyPreset(e.target.value)}
               data-testid="process-preset" title="Print preset from the vendor profile — the speeds and accelerations the printer is actually driven at">
@@ -232,7 +232,7 @@ export default function PrinterCard({ catalog, bedWidth, bedDepth, nozzleDia, pl
           mm
         </span>
       </Field>
-      {tech !== 'SLA' && <Field label="Nozzle Ø"><b>{(plateScope && plateFrame?.nozzle) || nozzleDia} mm</b></Field>}
+      {tech === 'FFF' && <Field label="Nozzle Ø"><b>{(plateScope && plateFrame?.nozzle) || nozzleDia} mm</b></Field>}
       {/* The editor itself is injected by the host (same slot pattern as processPanel) so the viewer keeps no
           second copy of the settings form. Without it the card still reports which limits are in play.
           FFF only, like the nozzle row: kinematic limits drive the G-code estimate, and a resin plate showing
@@ -240,7 +240,7 @@ export default function PrinterCard({ catalog, bedWidth, bedDepth, nozzleDia, pl
           The EDITOR also steps back in plate scope: the host bound it to the GLOBAL pair, so editing it there
           wrote global values under a "Plate N" heading (measured: machine_max_speed_x 123 leaked). The info
           row remains — `edited` reads the scoped map, so it reports THIS plate's truth. */}
-      {tech !== 'SLA' && motionPanel && !plateScope && (
+      {tech === 'FFF' && motionPanel && !plateScope && (
         <details className="sc-fold" data-testid="motion-fold" onToggle={e => setMotionOpen(e.currentTarget.open)}>
           <summary><span className="sc-fold-lbl">Motion</span><b data-testid="motion-source">{edited.length > 0 && `Custom (${edited.length})`}{edited.length === 0 && 'Default'}</b></summary>
           {/* Own wrapper: ShadowHost's own element is display:contents, so it cannot carry the scroll box.
@@ -248,7 +248,7 @@ export default function PrinterCard({ catalog, bedWidth, bedDepth, nozzleDia, pl
           {motionOpen && <div className="sc-fold-body">{motionPanel}</div>}
         </details>
       )}
-      {tech !== 'SLA' && (!motionPanel || plateScope) && (
+      {tech === 'FFF' && (!motionPanel || plateScope) && (
         <Field label="Motion">
           <b data-testid="motion-source"
              title={edited.length > 0 && `Edited: ${edited.join(', ')}` || 'Machine limits are at their defaults'}>

@@ -159,4 +159,29 @@ const rAuto = Module.slice_cnc(boxStl, JSON.stringify(autoDepthReq), () => {})
 assert.strictEqual(rAuto.valid, true)
 assert.ok(rAuto.gcode.includes('Z-14.000') || rAuto.gcode.includes('Z-14'), 'auto bottomHeight reaches stock bottom (-14 mm)')
 
+// 5. Ramp & Helix entry modes emit CNC_ROLE_LEAD (14) sloped moves, and autoTabCount places bridges
+const rampReq = {
+  ...baseReq,
+  ops: [{ id: 'p_ramp', enabled: true, type: 'profile', toolId: 't1', side: 'outside', entryMode: 'ramp', autoTabCount: 4, autoTabWidth: 5, autoTabHeight: 2, topHeight: 0, bottomHeight: -4, stepdown: 2, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rRamp = Module.slice_cnc(boxStl, JSON.stringify(rampReq), () => {})
+assert.strictEqual(rRamp.valid, true)
+let rampLeadCount = 0
+for (let i = 0; i < rRamp.layers[0].paths.length; i += 8) {
+  if ((rRamp.layers[0].paths[i + 3] & 15) === 14) rampLeadCount++
+}
+assert.ok(rampLeadCount > 0, `ramp + autoTabs emits CNC_ROLE_LEAD segments (${rampLeadCount})`)
+
+const helixReq = {
+  ...baseReq,
+  ops: [{ id: 'p_helix', enabled: true, type: 'profile', toolId: 't1', side: 'outside', entryMode: 'helix', topHeight: 0, bottomHeight: -4, stepdown: 2, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rHelix = Module.slice_cnc(boxStl, JSON.stringify(helixReq), () => {})
+assert.strictEqual(rHelix.valid, true)
+let helixLeadCount = 0
+for (let i = 0; i < rHelix.layers[0].paths.length; i += 8) {
+  if ((rHelix.layers[0].paths[i + 3] & 15) === 14) helixLeadCount++
+}
+assert.ok(helixLeadCount >= 16, `helix entry emits helical CNC_ROLE_LEAD spiral (${helixLeadCount})`)
+
 console.log('test_cnc_25d: ALL OK')

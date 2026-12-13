@@ -828,7 +828,7 @@ export default function Viewport({
                   onToggleVisible={toggleObjVisible} onExtruder={setObjExtruder}
                   onSplit={id => { apiRef.current?.selectObject(id); splitSelected() }}
                   onRemove={deleteObject}
-                  supportOn={supportOn} onToggleSupport={onToggleSupport} fffSupport={tech !== 'SLA'}
+                  supportOn={supportOn} onToggleSupport={onToggleSupport} fffSupport={tech === 'FFF'}
                   supportOnOf={supportOnOf} onPlateSupport={(p, on) => writePlateKey(p, 'enable_support', on)}
                   overhangOn={overhangOn} onToggleOverhang={e => setOverhangOn(e.target.checked)}
                   overhangAngle={overhangAngle} paintMode={paintMode} onTogglePaint={togglePaintGizmo}
