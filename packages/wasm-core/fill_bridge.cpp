@@ -119,7 +119,8 @@ static Polygon to_polygon(const MillimetrePath& polygon_mm) {
 
 std::vector<MillimetrePath> generate_fill(const std::vector<MillimetrePath>& region_mm, const std::string& pattern,
                                 double density, double spacing_mm, double angle_deg,
-                                double z_mm, int layer_id)
+                                double z_mm, int layer_id,
+                                int thickness_layers, double thickness_mm)
 {
     std::vector<MillimetrePath> out;
     InfillPattern infill_pattern = pat_from_name(pattern);
@@ -158,12 +159,16 @@ std::vector<MillimetrePath> generate_fill(const std::vector<MillimetrePath>& reg
     params.lateral_lattice_angle_1 = g_options.lateral_lattice_angle_1;
     params.lateral_lattice_angle_2 = g_options.lateral_lattice_angle_2;
     if (infill_pattern == ipCrossZag) {
-        const double shift = scale_(g_options.infill_shift_step) * double(fill->layer_id / 2);
-        if (fill->layer_id % 2 == 0) params.horiz_move -= float(shift);
+        size_t effective_layer = fill->layer_id;
+        if (thickness_layers > 1) effective_layer = fill->layer_id / (size_t)thickness_layers;
+        const double shift = scale_(g_options.infill_shift_step) * double(effective_layer / 2);
+        if (effective_layer % 2 == 0) params.horiz_move -= float(shift);
         else                          params.horiz_move += float(shift);
     }
 
     Surface surface(stInternal, region);
+    if (thickness_layers > 1) surface.thickness_layers = (unsigned short)thickness_layers;
+    if (thickness_mm > 0.0) surface.thickness = thickness_mm;
     Polylines polylines;
     try { polylines = fill->fill_surface(&surface, params); }
     catch (...) { return out; }

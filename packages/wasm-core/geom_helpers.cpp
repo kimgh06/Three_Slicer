@@ -130,7 +130,7 @@ static Paths zigzag_connect(Paths lines, double angleDeg) {
 }
 // Stage 8: call the real ported OrcaSlicer Fill patterns (per component ExPolygon -> fill_bridge -> open paths).
 //  region = ClipperLib Paths (scaled by SCALE). density = fraction, lineWidth (mm), angleDeg, z (mm).
-static Paths real_fill(const Paths& region, const std::string& pattern, double density, double lineWidth, double angleDeg, double z, int layerIndex) {
+static Paths real_fill(const Paths& region, const std::string& pattern, double density, double lineWidth, double angleDeg, double z, int layerIndex, int thicknessLayers, double thicknessMm) {
   Paths out;
   for (const Paths& component : split_components(region)) {   // component[0] = outline, [1..] = holes
     std::vector<std::vector<std::pair<double,double>>> polygons;
@@ -141,7 +141,7 @@ static Paths real_fill(const Paths& region, const std::string& pattern, double d
       if (polygon.size() >= 3) polygons.push_back(std::move(polygon));
     }
     if (polygons.empty() || polygons[0].size() < 3) continue;
-    auto lines = fill_bridge::generate_fill(polygons, pattern, density, lineWidth, angleDeg, z, layerIndex);
+    auto lines = fill_bridge::generate_fill(polygons, pattern, density, lineWidth, angleDeg, z, layerIndex, thicknessLayers, thicknessMm);
     for (const auto& polyline : lines) {
       Path path;
       path.reserve(polyline.size());
@@ -168,7 +168,7 @@ bool sparse_pattern_implemented(const std::string& pattern) {
   return is_real_fill_pattern(pattern);
 }
 // Sparse pattern dispatch (returns open paths). density = fraction (for the real ported Fill patterns).
-Paths build_sparse(const Paths& region, const std::string& pattern, double base, double spacing, int layerIndex, double z, double lineWidth, double density) {
+Paths build_sparse(const Paths& region, const std::string& pattern, double base, double spacing, int layerIndex, double z, double lineWidth, double density, int thicknessLayers, double thicknessMm) {
   if (region.empty()||spacing<=1e-6) return {};
   if (pattern=="grid") {
     Paths lines = infill_lines(region, base, spacing*2.0);
@@ -183,13 +183,15 @@ Paths build_sparse(const Paths& region, const std::string& pattern, double base,
   }
   // Stage 8: the real ported Fill patterns (gyroid is replaced by the real TPMS; the old sine approximation is preserved as gyroid_approx)
   if (is_real_fill_pattern(pattern)) {
-    Paths realLines = real_fill(region, pattern, density, lineWidth, base, z, layerIndex);
+    Paths realLines = real_fill(region, pattern, density, lineWidth, base, z, layerIndex, thicknessLayers, thicknessMm);
     if (!realLines.empty()) return realLines;   // on failure, fall through to rectilinear below
   }
   if (pattern=="gyroid_approx") return clip_open(gyroid_lines(region, spacing, z), region);  // backwards compatible: the old sine approximation
+  int effectiveLayer = layerIndex;
+  if (thicknessLayers > 1) effectiveLayer = layerIndex / thicknessLayers;
   double alternateOffset = 0.0;
-  if (layerIndex%2) alternateOffset = 90.0;
-  double angle = base + alternateOffset;         // alternate per layer
+  if (effectiveLayer%2) alternateOffset = 90.0;
+  double angle = base + alternateOffset;         // alternate per layer (or per combined group)
   if (pattern=="zigzag")  return zigzag_connect(infill_clipped(region, angle, spacing), angle);
   return infill_clipped(region, angle, spacing);           // rectilinear (default)
 }

@@ -55,6 +55,8 @@ export const KERNEL_SETTING_KEYS = [
   "hot_plate_temp",
   "hot_plate_temp_initial_layer",
   "independent_support_layer_height",
+  "infill_combination",
+  "infill_combination_max_layer_height",
   "infill_direction",
   "infill_jerk",
   "infill_shift_step",

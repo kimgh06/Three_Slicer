@@ -255,6 +255,8 @@ Params parse_params(const std::string& params_json) {
   p.lateral_lattice_angle_1       = json_number(params_json,"lateral_lattice_angle_1",p.lateral_lattice_angle_1);
   p.lateral_lattice_angle_2       = json_number(params_json,"lateral_lattice_angle_2",p.lateral_lattice_angle_2);
   p.infill_shift_step             = json_number(params_json,"infill_shift_step",p.infill_shift_step);
+  p.infill_combination            = json_bool(params_json,"infill_combination",p.infill_combination);
+  p.infill_combination_max_layer_height = json_number(params_json,"infill_combination_max_layer_height",p.infill_combination_max_layer_height);
   p.fan_speed                     = json_number(params_json,"fan_speed",p.fan_speed);
   p.close_fan_the_first_x_layers  = (int)json_number(params_json,"close_fan_the_first_x_layers",p.close_fan_the_first_x_layers);
   p.full_fan_speed_layer          = (int)json_number(params_json,"full_fan_speed_layer",p.full_fan_speed_layer);

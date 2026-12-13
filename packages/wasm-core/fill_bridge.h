@@ -16,9 +16,11 @@ using MillimetrePath = std::vector<std::pair<double,double>>;   // polygon/polyl
 //  "adaptivecubic" | "supportcubic" (the last two need prepare_slice_fill first).
 // density in <0,1>, spacing_mm = base line width, angle_deg, z_mm (unscaled), layer_id.
 // Returns infill polylines (each = (x,y) mm). Empty on unknown pattern / empty region.
+// thickness_layers / thickness_mm carry infill_combination's merged span (1 / -1 = normal single layer).
 std::vector<MillimetrePath> generate_fill(const std::vector<MillimetrePath>& region_mm, const std::string& pattern,
                                 double density, double spacing_mm, double angle_deg,
-                                double z_mm, int layer_id);
+                                double z_mm, int layer_id,
+                                int thickness_layers = 1, double thickness_mm = -1.0);
 
 // Issue 80: what the patterns ported since read beyond generate_fill's arguments. Upstream hands them to every Fill
 //  through FillParams from the region config (Fill.cpp, Layer::make_fills); the kernel has one region per slice, so

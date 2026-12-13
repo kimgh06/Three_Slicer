@@ -228,6 +228,12 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
       setWidth(sparseWidth);
       emit_lines(writer, toolpath, sparseLines,layerZ, 2.0f, feeds.of(FlowRole::SparseInfill), travelFeed);
     }
+    if (!precompute.combinedSparseLines.empty() && precompute.combinedSparseThickness > 0.0) {
+      writer.set_e_per_mm_width(sparseWidth, precompute.combinedSparseThickness, params);
+      g_current_segment_width = (float)sparseWidth;
+      emit_lines(writer, toolpath, precompute.combinedSparseLines, layerZ, 2.0f, feeds.of(FlowRole::SparseInfill), travelFeed);
+      setWidth(sparseWidth);   // restore single-layer E/mm for any feature that follows (e.g. ironing)
+    }
 
     // Ironing (type10): a low-flow second pass at the same z over exposed top solid (the lines come from precompute_layer_emit).
     {

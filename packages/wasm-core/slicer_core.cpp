@@ -487,6 +487,7 @@ em::val slice(em::val stl_bytes, std::string params_json, em::val onProgress) {
     fill_bridge::prepare_slice_fill(reinterpret_cast<const float*>(triangles.data()), triangles.size(), zShift,
                                     params.sparse_infill_pattern, params.infill_density, lineWidth, bridges, fillOptions);
   }
+  combine_infill_prepare(context);
   auto precomputeLayer = [&](int i) -> EmitPrecompute { return precompute_layer_emit(context, i); };
 
 #ifdef __EMSCRIPTEN_PTHREADS__

@@ -1919,6 +1919,97 @@ console.log('\n[path reordering]')
   ok(Math.abs(kept - 15) < 1e-6, `reordering keeps the paths of collections with an empty first or last child (${kept.toFixed(3)} of 15 mm)`)
 }
 
+// ===== Infill combination (issue 84: upstream PrintObject::combine_infill) =========================================
+console.log('\n[infill_combination]')
+{
+  const sparseLayersOf = (result) => {
+    const indices = []
+    for (let li = 0; li < result.layers.length; ++li) {
+      const paths = result.layers[li].paths
+      let hasSparse = false
+      for (let i = 0; i < paths.length; i += 8) {
+        if (ROLE_OF(paths[i + 3]) === 2) { hasSparse = true; break }
+      }
+      if (hasSparse) indices.push(li)
+    }
+    return indices
+  }
+  const sparseLengthOf = (result) => {
+    let total = 0
+    for (const layer of result.layers) {
+      const paths = layer.paths
+      for (let i = 0; i < paths.length; i += 8) {
+        if (ROLE_OF(paths[i + 3]) !== 2) continue
+        total += Math.hypot(paths[i + 4] - paths[i], paths[i + 5] - paths[i + 1])
+      }
+    }
+    return total
+  }
+  const dominantSparseAngle = (layer) => {
+    const paths = layer.paths
+    for (let i = 0; i < paths.length; i += 8) {
+      if (ROLE_OF(paths[i + 3]) !== 2) continue
+      const dx = paths[i + 4] - paths[i]
+      const dy = paths[i + 5] - paths[i + 1]
+      if (Math.hypot(dx, dy) < 1.0) continue
+      let deg = Math.atan2(dy, dx) * 180 / Math.PI
+      deg = ((deg % 180) + 180) % 180
+      return deg
+    }
+    return -1
+  }
+
+  // (1) infill_combination=false is byte-identical to default
+  const rCombOff = Module.slice(new Uint8Array(cubeBinarySTL), JSON.stringify({ ...params, infill_combination: false }), () => {})
+  ok(rCombOff.gcode === rCube.gcode, 'infill_combination=false produces byte-identical G-code to default')
+
+  // (2) 0.2mm layers + 0.4mm nozzle -> combines every 2 layers, ~halving sparse layers & path length while keeping filament
+  const rCombOn = Module.slice(new Uint8Array(cubeBinarySTL), JSON.stringify({ ...params, infill_combination: true }), () => {})
+  const baseSparseLayers = sparseLayersOf(rCube)
+  const combSparseLayers = sparseLayersOf(rCombOn)
+  const baseSparseLen = sparseLengthOf(rCube)
+  const combSparseLen = sparseLengthOf(rCombOn)
+  ok(combSparseLayers.length > 0 && combSparseLayers.length <= Math.ceil(baseSparseLayers.length * 0.6),
+     `infill_combination halves sparse layers (${baseSparseLayers.length} -> ${combSparseLayers.length})`)
+  ok(combSparseLen < baseSparseLen * 0.6 && combSparseLen > baseSparseLen * 0.35,
+     `combined sparse path length roughly halves (${baseSparseLen.toFixed(1)} -> ${combSparseLen.toFixed(1)} mm)`)
+  const filamentRatio = rCombOn.stats.filament_mm / rCube.stats.filament_mm
+  ok(filamentRatio > 0.92 && filamentRatio < 1.08,
+     `total filament stays close with thicker combined extrusions (${rCube.stats.filament_mm.toFixed(1)} -> ${rCombOn.stats.filament_mm.toFixed(1)} mm)`)
+  ok(rCombOn.stats.time_estimate < rCube.stats.time_estimate,
+     `print time decreases (${rCube.stats.time_estimate.toFixed(1)} -> ${rCombOn.stats.time_estimate.toFixed(1)} s)`)
+
+  // (3) Alternating rectilinear angle still alternates across consecutive combined layers (N=2)
+  const midCombIdx = Math.floor(combSparseLayers.length / 2)
+  const angleA = dominantSparseAngle(rCombOn.layers[combSparseLayers[midCombIdx]])
+  const angleB = dominantSparseAngle(rCombOn.layers[combSparseLayers[midCombIdx + 1]])
+  const angleDiff = Math.abs(angleA - angleB)
+  ok(angleA >= 0 && angleB >= 0 && Math.abs(angleDiff - 90) < 5,
+     `consecutive combined rectilinear layers still alternate by 90 deg (${angleA.toFixed(1)} vs ${angleB.toFixed(1)})`)
+
+  // (4) infill_combination_max_layer_height caps combination count
+  const fineParams = { ...params, layer_height: 0.1, first_layer_height: 0.2, infill_combination: true }
+  const rCapNozzle = Module.slice(new Uint8Array(cubeBinarySTL), JSON.stringify({ ...fineParams, infill_combination_max_layer_height: 0 }), () => {})
+  const rCap02 = Module.slice(new Uint8Array(cubeBinarySTL), JSON.stringify({ ...fineParams, infill_combination_max_layer_height: 0.2 }), () => {})
+  const layersCapNozzle = sparseLayersOf(rCapNozzle).length
+  const layersCap02 = sparseLayersOf(rCap02).length
+  ok(layersCapNozzle > 0 && layersCap02 > layersCapNozzle * 1.5,
+     `max_layer_height=0.2 caps 0.1mm layers to 2x instead of 4x (${layersCapNozzle} vs ${layersCap02} sparse layers)`)
+
+  // (5) Ported Fill/* pattern (gyroid) combines too
+  const rGyroidBase = Module.slice(new Uint8Array(cubeBinarySTL), JSON.stringify({ ...params, sparse_infill_pattern: 'gyroid' }), () => {})
+  const rGyroidComb = Module.slice(new Uint8Array(cubeBinarySTL), JSON.stringify({ ...params, sparse_infill_pattern: 'gyroid', infill_combination: true }), () => {})
+  ok(sparseLayersOf(rGyroidComb).length <= Math.ceil(sparseLayersOf(rGyroidBase).length * 0.6),
+     `gyroid combines sparse layers (${sparseLayersOf(rGyroidBase).length} -> ${sparseLayersOf(rGyroidComb).length})`)
+
+  // (6) Multi-material path (slice_mm.cpp) combines sparse layers too
+  const mmBaseParams = { ...params, extruder_count: 2, mm_group_split: multiMaterialSplit, wipe_tower_real: false }
+  const rMmBase = Module.slice(new Uint8Array(multiMaterialSTL), JSON.stringify(mmBaseParams), () => {})
+  const rMmComb = Module.slice(new Uint8Array(multiMaterialSTL), JSON.stringify({ ...mmBaseParams, infill_combination: true }), () => {})
+  ok(sparseLayersOf(rMmComb).length > 0 && sparseLayersOf(rMmComb).length <= Math.ceil(sparseLayersOf(rMmBase).length * 0.6),
+     `multi-material combines sparse layers (${sparseLayersOf(rMmBase).length} -> ${sparseLayersOf(rMmComb).length})`)
+}
+
 if (failed === 0) console.log('\nALL NODE TESTS PASSED')
 else console.log(`\n${failed} TEST(S) FAILED`)
 let exitCode = 1
