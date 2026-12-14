@@ -8,6 +8,12 @@ export const hms = (seconds) => {
   return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m ${String(s % 60).padStart(2, '0')}s`
 }
 
+const CNC_VALIDATION_STYLE = {
+  passed: { label: 'Validation passed', cls: 'cnc-val-passed' },
+  incomplete: { label: 'Validation incomplete', cls: 'cnc-val-incomplete' },
+  failed: { label: 'Validation failed', cls: 'cnc-val-failed' },
+}
+
 const ENGINE_LABEL = { full: 'GCodeProcessor', transcribed: 'transcribed planner', fallback: 'fallback' }
 
 // Slice result summary — rendered in the viewport card in Preview.
@@ -35,9 +41,10 @@ export default function StatsCard({ stats, overBed, overBedText, overBedModel = 
         {Number.isFinite(stats.tool_changes) && (
           <div data-testid="cnc-tool-changes">Tool changes <b>{stats.tool_changes}</b></div>
         )}
-        {stats.validationStatus && (
-          <div data-testid="cnc-validation-status">Validation <b>{stats.validationStatus}</b></div>
-        )}
+        {stats.validationStatus && (() => {
+          const v = CNC_VALIDATION_STYLE[stats.validationStatus] ?? { label: 'Not validated', cls: 'cnc-val-none' }
+          return <div data-testid="cnc-validation-status"><b className={v.cls}>{v.label}</b></div>
+        })()}
         {Array.isArray(stats.diagnostics) && stats.diagnostics.slice(0, 3).map((d, i) => {
           const hint = cncDiagnosticHint(d.code)
           let prefix = '⚠'

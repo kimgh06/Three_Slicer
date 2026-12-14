@@ -222,6 +222,7 @@ struct CncTool {
   double holderLength = 25.0;
   double cornerRadius = 0.0;
   double vAngle = 90.0;
+  bool centerCutting = true;
 };
 
 struct CncMotion {
@@ -1171,10 +1172,18 @@ void validate_motions(const std::vector<CncMotion>& motions,
     diags.push_back({"CNC_DEPTH_EXCEEDS_FLUTE", op.id, "Cut depth exceeds tool flute length", true});
   }
   if (op.type == "profile" && op.bottomHeight <= stock_wcs.min[2] + 0.05) {
-    if (op.tabs.empty() && op.autoTabCount <= 0 && fixtures_wcs.empty() && sacrificial_depth <= 0.0) {
+    if (op.tabs.empty() && op.autoTabCount <= 0 && fixtures_wcs.empty()) {
       diags.push_back({"CNC_WORKHOLDING_UNVERIFIED", op.id,
-                       "Through-cut without tabs, fixtures, or sacrificial spoilboard allowance", false});
+                       "Through-cut without holding tabs or fixture clamps", false});
     }
+    if (sacrificial_depth <= 0.0) {
+      diags.push_back({"CNC_SPOILBOARD_UNVERIFIED", op.id,
+                       "Through-cut reaches stock bottom without sacrificial spoilboard allowance", false});
+    }
+  }
+  if (!tool.centerCutting && op.entryMode == "plunge" && !motions.empty()) {
+    diags.push_back({"CNC_NON_CENTER_PLUNGE", op.id,
+                     "Non-center-cutting tool cannot plunge directly into stock; use ramp or helix entry", true});
   }
   double min_allowed_z = stock_wcs.min[2] - sacrificial_depth - 1e-4;
   bool holder_emitted = false;
@@ -1497,6 +1506,7 @@ em::val slice_cnc(const em::val& stl_bytes,
       t.holderLength = tv.num_or("holderLength", 25.0);
       t.cornerRadius = tv.num_or("cornerRadius", 0.0);
       t.vAngle = tv.num_or("vAngle", 90.0);
+      t.centerCutting = tv.bool_or("centerCutting", true);
       tools_by_id[t.id] = t;
     }
   }

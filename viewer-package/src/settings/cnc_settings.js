@@ -80,6 +80,7 @@ export function defaultCncTool(overrides = {}) {
     holderLength: overrides.holderLength ?? 25,
     cornerRadius: overrides.cornerRadius ?? 0,
     vAngle: overrides.vAngle ?? 90,
+    centerCutting: overrides.centerCutting ?? true,
   }
 }
 

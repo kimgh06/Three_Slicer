@@ -493,3 +493,14 @@
 .cnc-gcode-modal-actions { display: flex; gap: 6px; }
 .cnc-gcode-preview { margin: 0; text-align: left; overflow: auto; max-height: 380px; padding: 10px; border-radius: 6px;
   background: var(--_dark-base); border: 1px solid var(--_dark-border); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.45; }
+.stats-card b.cnc-val-passed { color: var(--_accent-on-dark); }
+.stats-card b.cnc-val-incomplete { color: var(--_warn-on-dark); }
+.stats-card b.cnc-val-failed { color: var(--_danger-on-dark); }
+.stats-card b.cnc-val-none { color: var(--_dark-text-muted); }
+.cnc-sim-legend { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 6px; font-size: 11px; color: var(--_light-text-muted); }
+.cnc-sim-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.cnc-sim-swatch { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.cnc-sim-swatch-gouge { background: var(--_danger); }
+.cnc-sim-swatch-spec { background: var(--_accent); }
+.cnc-sim-swatch-rest { background: var(--_info); }
+.cnc-sim-swatch-raw { background: var(--_light-border); }

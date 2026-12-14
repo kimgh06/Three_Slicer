@@ -172,6 +172,14 @@ export default function ToolCard({ settings, setSettings }) {
                 onCommit={v => updateTool(idx, { exposedLength: Math.max(1, v) })}
               />
             </Field>
+            <Field label="Center cutting" as="label">
+              <input
+                type="checkbox"
+                checked={tool.centerCutting !== false}
+                data-testid={`cnc-tool-center-cutting-${idx}`}
+                onChange={e => updateTool(idx, { centerCutting: e.target.checked })}
+              />
+            </Field>
             {tool.type === 'bull' && (
               <Field label="Corner R (mm)">
                 <NumberField

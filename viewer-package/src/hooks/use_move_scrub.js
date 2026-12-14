@@ -32,6 +32,7 @@ export function useMoveScrub({ layerLo = 0, layerHi, layerCount, canvasMode, api
   const max = data ? layerMoveCount(data, scrubLayer) : 0
 
   useEffect(() => {
+    if (canvasMode === 'simulate') return
     const api = apiRef?.current
     if (!api) return
     const ctl = toolpathRef?.current

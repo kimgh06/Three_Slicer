@@ -72,6 +72,13 @@ export default function CncSimPanel({
         <div>Est. machining <b data-testid="cnc-sim-time">{timeText}</b></div>
       </div>
 
+      <div className="cnc-sim-legend" data-testid="cnc-sim-legend">
+        <span><i className="cnc-sim-swatch cnc-sim-swatch-gouge" />Gouge</span>
+        <span><i className="cnc-sim-swatch cnc-sim-swatch-spec" />On-spec</span>
+        <span><i className="cnc-sim-swatch cnc-sim-swatch-rest" />Rest</span>
+        <span><i className="cnc-sim-swatch cnc-sim-swatch-raw" />Raw</span>
+      </div>
+
       <div className="sc-sub" data-testid="cnc-sim-note">
         Note: 2.5D heightmap simulation does not model undercuts.
       </div>

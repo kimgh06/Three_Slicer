@@ -188,6 +188,8 @@ export default function Viewport({
   const [singleLayer, setSingleLayer] = useState(false)
   const [roleLegend, setRoleLegend] = useState([])          // S6.3: length share per role
   const [canvasMode, setCanvasMode] = useState('prepare')   // S2: 'prepare' (model+gizmo+painting) | 'preview' (toolpaths)
+  const sidebarScrollRef = useRef(null)
+  useEffect(() => { if (canvasMode === 'simulate') sidebarScrollRef.current?.scrollTo?.(0, 0) }, [canvasMode])
   const [dragOver, setDragOver] = useState(false)           // stage 26 R4: drag-and-drop highlight
   const fileInputRef = useRef(null)
   const presetInputRef = useRef(null)     // its own picker: the model picker's accept list is model formats
@@ -791,7 +793,8 @@ export default function Viewport({
         {/* S4 right sidebar */}
         {ok && showPanel('sidebar') && (
           <Panel panels={panels} name="sidebar"><aside className="sidebar">
-            <div className="sidebar-scroll">
+            <div className="sidebar-scroll" ref={sidebarScrollRef}>
+              {canvasMode === 'simulate' && cncSim.panelProps && <CncSimPanel {...cncSim.panelProps} />}
               {showPanel('printerCard') && (
                 <Panel panels={panels} name="printerCard">
                   <PrinterCard catalog={catalogProp} bedWidth={globalFrame.bedW} bedDepth={globalFrame.bedD} nozzleDia={nozzleDia} onBedSize={setBedSize}
@@ -852,8 +855,6 @@ export default function Viewport({
               {sliceNotice && <div className="slice-warn side-warn" data-testid="slice-notice">ℹ {sliceNotice}</div>}
               {error && <SliceError error={error} />}
               {downgradeOffer && <button className="slice-btn" data-testid="downgrade-retry" onClick={retryDowngrade} title="Simplify the infill and lower its density to reduce memory pressure, then retry">Simplified retry (simple infill, economy mode)</button>}
-
-              {canvasMode === 'simulate' && cncSim.panelProps && <CncSimPanel {...cncSim.panelProps} />}
               {/* Preview controls (view type / slider / legend) */}
               {canvasMode === 'preview' && previewControls && showPanel('previewControls') && (
                 <Panel panels={panels} name="previewControls">

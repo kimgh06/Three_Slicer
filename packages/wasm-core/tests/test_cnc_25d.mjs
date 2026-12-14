@@ -272,8 +272,9 @@ for (let i = 0; i < rLead.layers[0].paths.length; i += 8) {
 }
 assert.ok(leadArcCount >= 12, `leadRadius emits lead-in + lead-out CNC_ROLE_LEAD segments (${leadArcCount})`)
 
-// 10. COL-11 / COL-12: CNC_WORKHOLDING_UNVERIFIED on through-cut without tabs/fixtures/sacrificialDepth
+// 10. COL-11 / COL-12: separated CNC_WORKHOLDING_UNVERIFIED and CNC_SPOILBOARD_UNVERIFIED
 assert.ok(rAuto.diagnostics.some(d => d.code === 'CNC_WORKHOLDING_UNVERIFIED' && d.blocking === false), 'through-cut without workholding emits non-blocking CNC_WORKHOLDING_UNVERIFIED')
+assert.ok(rAuto.diagnostics.some(d => d.code === 'CNC_SPOILBOARD_UNVERIFIED' && d.blocking === false), 'through-cut without spoilboard depth emits non-blocking CNC_SPOILBOARD_UNVERIFIED')
 
 const throughWithTabs = {
   ...baseReq,
@@ -282,6 +283,16 @@ const throughWithTabs = {
 const rTabbed = Module.slice_cnc(boxStl, JSON.stringify(throughWithTabs), () => {})
 assert.strictEqual(rTabbed.valid, true)
 assert.ok(!rTabbed.diagnostics.some(d => d.code === 'CNC_WORKHOLDING_UNVERIFIED'), 'through-cut with autoTabCount suppresses CNC_WORKHOLDING_UNVERIFIED')
+assert.ok(rTabbed.diagnostics.some(d => d.code === 'CNC_SPOILBOARD_UNVERIFIED'), 'tabs alone still emit CNC_SPOILBOARD_UNVERIFIED when sacrificialDepth=0')
+
+const throughSpoilOnly = {
+  ...baseReq,
+  setup: { ...baseReq.setup, sacrificialDepth: 1.0 },
+  ops: [{ id: 'p_spoil', enabled: true, type: 'profile', toolId: 't1', side: 'outside', topHeight: 0, bottomHeight: -14, stepdown: 7, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rSpoilOnly = Module.slice_cnc(boxStl, JSON.stringify(throughSpoilOnly), () => {})
+assert.ok(rSpoilOnly.diagnostics.some(d => d.code === 'CNC_WORKHOLDING_UNVERIFIED'), 'sacrificialDepth alone still emits CNC_WORKHOLDING_UNVERIFIED')
+assert.ok(!rSpoilOnly.diagnostics.some(d => d.code === 'CNC_SPOILBOARD_UNVERIFIED'), 'sacrificialDepth > 0 suppresses CNC_SPOILBOARD_UNVERIFIED')
 
 // 11. COL-03 / COL-04: CNC_HOLDER_COLLISION and CNC_SHANK_COLLISION
 const holderColReq = {
@@ -301,5 +312,23 @@ const shankColReq = {
 const rShank = Module.slice_cnc(boxStl, JSON.stringify(shankColReq), () => {})
 assert.strictEqual(rShank.valid, false)
 assert.ok(rShank.diagnostics.some(d => d.code === 'CNC_SHANK_COLLISION' && d.blocking === true))
+
+// 12. Non-center-cutting plunge check
+const nonCenterPlungeReq = {
+  ...baseReq,
+  tools: [{ id: 't_ncc', number: 1, type: 'flat', diameter: 6, fluteLength: 20, exposedLength: 32, centerCutting: false }],
+  ops: [{ id: 'p_ncc', enabled: true, type: 'profile', toolId: 't_ncc', side: 'outside', entryMode: 'plunge', topHeight: 0, bottomHeight: -6, stepdown: 3, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rNccPlunge = Module.slice_cnc(boxStl, JSON.stringify(nonCenterPlungeReq), () => {})
+assert.strictEqual(rNccPlunge.valid, false)
+assert.ok(rNccPlunge.diagnostics.some(d => d.code === 'CNC_NON_CENTER_PLUNGE' && d.blocking === true))
+
+const nonCenterRampReq = {
+  ...nonCenterPlungeReq,
+  ops: [{ id: 'p_ncc_ramp', enabled: true, type: 'profile', toolId: 't_ncc', side: 'outside', entryMode: 'ramp', topHeight: 0, bottomHeight: -6, stepdown: 3, feed: 600, plunge: 200, rpm: 12000 }],
+}
+const rNccRamp = Module.slice_cnc(boxStl, JSON.stringify(nonCenterRampReq), () => {})
+assert.strictEqual(rNccRamp.valid, true)
+assert.ok(!rNccRamp.diagnostics.some(d => d.code === 'CNC_NON_CENTER_PLUNGE'))
 
 console.log('test_cnc_25d: ALL OK')

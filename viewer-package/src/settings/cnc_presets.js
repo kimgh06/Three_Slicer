@@ -23,6 +23,12 @@ const DIAGNOSTIC_HINTS = {
   CNC_TOOL_MISSING: 'Assign a valid tool from the Tools card.',
   CNC_UNSAFE_TRANSFER: 'Ensure Clearance Z >= Retract Z >= Top Z >= Bottom Z.',
   CNC_WCS_UNVERIFIED: 'Confirm physical WCS-to-MCS offset on the controller before running.',
+  CNC_WORKHOLDING_UNVERIFIED: 'Add holding tabs or fixture clamps to secure the cut part.',
+  CNC_SPOILBOARD_UNVERIFIED: 'Set sacrificial spoilboard depth or raise Bottom Z above stock bottom.',
+  CNC_NON_CENTER_PLUNGE: 'Use ramp or helix entry for non-center-cutting tools.',
+  CNC_HOLDER_COLLISION: 'Increase Exposed len or raise Bottom Z so the tool holder clears stock.',
+  CNC_SHANK_COLLISION: 'Increase Flute len or use a reduced-shank / equal-diameter tool.',
+  CNC_GOUGE_DETECTED: 'Check axial allowance and tool radius against part geometry.',
 }
 
 /**
