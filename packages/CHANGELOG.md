@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 — 2026-12-15
+
+### Added
+
+- **CNC Milling CAM & Material Removal Simulation (`Simulate` mode)**:
+  - Dedicated `Simulate` tab in `TopBar` with 2.5D heightmap stock removal (`cnc_stock_sim.js`, `cnc_stock_sim_mesh.js`), 3D endmill + shank + holder assembly (`nozzle_marker.js`), playback transport bar (`CncSimBar`), visibility toggles & overcut/undercut comparison legend (`CncSimPanel`).
+  - Kernel CAM upgrades in `slice_cnc.cpp`: `ramp`/`helix` entry strategies, `autoTabCount` holding tabs, `rough3d` stock-clipped XY clearing, `climb`/`conventional` cut modes, `finishPass` spring pass, `leadRadius` lead-in/out arcs, and `grblhal` dialect.
+  - Safety diagnostics: `CNC_HOLDER_COLLISION`, `CNC_SHANK_COLLISION`, `CNC_GOUGE_DETECTED`, `CNC_NON_CENTER_PLUNGE` (with `centerCutting` tool flag), and separated `CNC_WORKHOLDING_UNVERIFIED` / `CNC_SPOILBOARD_UNVERIFIED` warnings.
+  - Viewer CAM UX: `Vc / fz` feeds & speeds calculator, material presets, 400-line `GcodePreviewModal`, tool library JSON import/export, and semantic `Validation passed / incomplete / failed` badge colors.
+- **UI & E2E Test Suites**:
+  - Added Playwright WebGL/E2E suite (`npm run test:ui`: `e2e_fff`, `e2e_sla`, `e2e_cnc`, `e2e_plates_ux`) and `viewer-package/tests/test_ui_contracts.mjs`.
+
 ## 0.4.5 — 2026-11-30
 
 ### Added
