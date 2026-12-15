@@ -1,6 +1,6 @@
 import React from 'react'
 import { WCS_XY_KEYS, WCS_Z_FACES } from '../core/cnc_setup.js'
-import { defaultCncSetup } from 'three-slicer-viewer/settings'
+import { defaultCncSetup, CNC_MATERIALS } from 'three-slicer-viewer/settings'
 import { Section, Field } from './Section.jsx'
 import NumberField from './NumberField.jsx'
 
@@ -30,16 +30,21 @@ export default function StockCard({ settings, setSettings }) {
           <NumberField
             value={setup.stockMargin}
             step={0.5}
+            testId="cnc-stock-margin"
             onCommit={v => updateSetup({ stockMargin: Math.max(0, v) })}
           />
         </Field>
       )}
       <Field label="Material">
-        <input
-          type="text"
+        <select
           value={setup.stockMaterial}
+          data-testid="cnc-stock-material"
           onChange={e => updateSetup({ stockMaterial: e.target.value })}
-        />
+        >
+          {CNC_MATERIALS.map(m => (
+            <option key={m.id} value={m.id}>{m.label}</option>
+          ))}
+        </select>
       </Field>
       <Field label="WCS Origin XY">
         <select
@@ -73,6 +78,27 @@ export default function StockCard({ settings, setSettings }) {
           value={setup.retractHeight}
           step={1}
           onCommit={v => updateSetup({ retractHeight: v })}
+        />
+      </Field>
+      <Field label="Sacrificial Z (mm)">
+        <NumberField
+          value={setup.sacrificialDepth ?? 0}
+          step={0.5}
+          onCommit={v => updateSetup({ sacrificialDepth: Math.max(0, v) })}
+        />
+      </Field>
+      <Field label="Show Stock" as="label">
+        <input
+          type="checkbox"
+          checked={setup.showStock ?? true}
+          onChange={e => updateSetup({ showStock: e.target.checked })}
+        />
+      </Field>
+      <Field label="Stock Opacity">
+        <NumberField
+          value={setup.stockOpacity ?? 0.2}
+          step={0.05}
+          onCommit={v => updateSetup({ stockOpacity: Math.max(0.05, Math.min(0.8, v)) })}
         />
       </Field>
       <Field label="Tolerance (mm)">

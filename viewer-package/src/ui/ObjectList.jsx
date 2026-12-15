@@ -63,9 +63,11 @@ export default function ObjectList({
         <span className="obj-painted" data-testid={`obj-painted-${o.id}`}
               title="This object has material-painted regions — the extruder below applies only to the rest of it">🖌</span>
       )}
-      <select className="obj-ext" value={o.extruder ?? 1} onClick={e => e.stopPropagation()} onChange={e => onExtruder(o.id, +e.target.value)} title="Which filament (extruder) prints this object" data-testid={`ext-${o.id}`}>
-        {extruderColors.map((c, i) => <option key={i} value={i + 1}>T{i + 1}</option>)}
-      </select>
+      {fffSupport && (
+        <select className="obj-ext" value={o.extruder ?? 1} onClick={e => e.stopPropagation()} onChange={e => onExtruder(o.id, +e.target.value)} title="Which filament (extruder) prints this object" data-testid={`ext-${o.id}`}>
+          {extruderColors.map((c, i) => <option key={i} value={i + 1}>T{i + 1}</option>)}
+        </select>
+      )}
       <button className="ctl-icon" onClick={e => { e.stopPropagation(); onSplit(o.id) }} title="Split to objects — every disconnected part (connected component) becomes its own object. Split to parts is not implemented (no part concept)" data-testid={`split-${o.id}`}><img src={splitIcon} alt="Split" /></button>
       <button className="ctl-icon danger" onClick={e => { e.stopPropagation(); onRemove(o.id) }} title="Remove this object from the scene"><img src={deleteIcon} alt="Delete" /></button>
     </li>
@@ -89,7 +91,7 @@ export default function ObjectList({
               {overridePlates?.includes(p) && <span className="obj-plate-dot" title="Has per-plate setting overrides" />}
               {/* THIS plate's support switch — its effective enable_support, written into its own override.
                   FFF plates only: resin supports are the Resin card's switch, a different key entirely. */}
-              {supportOnOf && plateTechOf?.(p) !== 'SLA' && (
+              {supportOnOf && plateTechOf?.(p) === 'FFF' && (
                 <label className="obj-plate-sup" onClick={e => e.stopPropagation()}
                        title={`Generate support on plate ${p + 1} (its own enable_support override)`}>
                   <input type="checkbox" checked={supportOnOf(p)} onChange={e => onPlateSupport?.(p, e.target.checked)}

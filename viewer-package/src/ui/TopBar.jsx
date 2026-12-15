@@ -13,7 +13,7 @@ import { openIcon, saveIcon } from '../core/icons.js'
 //  on a large model (mostly one deflate call), so the button that started it says so and both are locked for the
 //  duration, the same way the slice button becomes "Slicing… 42%". No percentage here on purpose: the compression
 //  reports no progress, and a bar that moves on a timer tells the user something the program does not know.
-export default function TopBar({ chrome = true, menu = null, children, showTabs, canvasMode, onCanvasMode, previewEnabled, prepareEnabled = true, gcodeJob = null, onCloseGcode, onOpen, onSaveProject, onExportSTL, canSave,
+export default function TopBar({ chrome = true, menu = null, children, showTabs, canvasMode, onCanvasMode, previewEnabled, prepareEnabled = true, showSimulate = false, simulateEnabled = false, gcodeJob = null, onCloseGcode, onOpen, onSaveProject, onExportSTL, canSave,
                                  exporting = null, onUndo, onRedo, canUndo, canRedo }) {
   const exportBusy = !!exporting
   const exportClass = (which) => {
@@ -66,6 +66,9 @@ export default function TopBar({ chrome = true, menu = null, children, showTabs,
         <div className="tb-tabs" role="tablist" aria-label="Canvas mode">
           <button role="tab" className={tabClass('prepare')} onClick={() => onCanvasMode('prepare')} disabled={!prepareEnabled} data-testid="mode-prepare" title="Arrange, transform and paint supports (close an opened G-code first)">Prepare</button>
           <button role="tab" className={tabClass('preview')} onClick={() => onCanvasMode('preview')} disabled={!previewEnabled} data-testid="mode-preview" title="Preview the sliced toolpaths (enabled after slicing)">Preview</button>
+          {showSimulate && (
+            <button role="tab" className={tabClass('simulate')} onClick={() => onCanvasMode('simulate')} disabled={!simulateEnabled} data-testid="mode-simulate" title="Simulate CNC material removal and collision checks">Simulate</button>
+          )}
         </div>
       )}
       <div className="tb-right">

@@ -92,13 +92,19 @@ export function makeCncStockOverlay(parentGroup, invalidate) {
       return
     }
     root.position.set(payload.offX || 0, 0, payload.offZ || 0)
-    root.add(makeBoxOverlay(payload.stockBox, STOCK_COLOR, 0.14))
+    if (payload.showStockBox !== false) {
+      let opacity = 0.14
+      if (Number.isFinite(payload.stockOpacity)) opacity = payload.stockOpacity
+      root.add(makeBoxOverlay(payload.stockBox, STOCK_COLOR, opacity))
+    }
     if (payload.wcsOrigin) {
       root.add(makeWcsMarker(payload.wcsOrigin))
     }
-    for (const fx of payload.fixtures ?? []) {
-      if (fx && fx.min && fx.max) {
-        root.add(makeBoxOverlay(fx, FIXTURE_COLOR, 0.22))
+    if (payload.showFixtures !== false) {
+      for (const fx of payload.fixtures ?? []) {
+        if (fx && fx.min && fx.max) {
+          root.add(makeBoxOverlay(fx, FIXTURE_COLOR, 0.22))
+        }
       }
     }
     root.visible = true

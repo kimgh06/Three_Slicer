@@ -462,3 +462,45 @@
 /* The scope toggle's ↺ — drops the plate's whole override (ScopeToggle onReset). */
 .scope-toggle .scope-reset { margin-left: 4px; padding: 0 6px; font-size: 12px; line-height: 18px; border: 1px solid var(--_light-border); border-radius: 4px; background: transparent; cursor: pointer; }
 .scope-toggle .scope-reset:hover { background: var(--_light-subtle); }
+
+/* CNC Simulate transport bar, G-code modal, and preview button (palette tokens only) */
+.cnc-sim-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 18;
+  display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 10px;
+  background: var(--_dark-surface); border: 1px solid var(--_dark-border-strong); color: var(--_dark-text);
+  font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.45); max-width: calc(100% - 24px); }
+.cnc-sim-controls { display: flex; align-items: center; gap: 3px; }
+.cnc-sim-controls button { padding: 3px 7px; border-radius: 5px; border: 1px solid var(--_dark-border);
+  background: var(--_dark-control); color: var(--_dark-text); font-size: 11px; cursor: pointer; }
+.cnc-sim-controls button:hover { background: var(--_dark-control-hover); }
+.cnc-sim-controls button.cnc-sim-play { background: var(--_accent); color: var(--_on-accent); border-color: var(--_accent); font-weight: 700; min-width: 28px; }
+.cnc-sim-slider { width: 150px; accent-color: var(--_accent); cursor: pointer; }
+.cnc-sim-pct { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; color: var(--_dark-text-muted); }
+.cnc-sim-speed, .cnc-sim-res { padding: 2px 4px; border-radius: 5px; border: 1px solid var(--_dark-border);
+  background: var(--_dark-control); color: var(--_dark-text); font-size: 11px; }
+.cnc-sim-toggles { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; }
+.cnc-sim-toggles label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+.cnc-sim-metrics { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.cnc-sim-note { margin-top: 6px; font-size: 11px; color: var(--_dark-text-muted); }
+.cnc-preview-gcode-btn { width: 100%; margin-top: 4px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--_dark-border);
+  background: var(--_dark-control); color: var(--_dark-text); font-size: 11.5px; cursor: pointer; }
+.cnc-preview-gcode-btn:hover { background: var(--_dark-control-hover); }
+.cnc-gcode-backdrop { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+  background: rgba(0,0,0,.65); }
+.cnc-gcode-modal { width: min(680px, calc(100% - 32px)); max-height: calc(100% - 40px); display: flex; flex-direction: column;
+  background: var(--_dark-surface); color: var(--_dark-text); border: 1px solid var(--_dark-border-strong); border-radius: 10px; padding: 14px; gap: 10px; }
+.cnc-gcode-modal-card { max-height: calc(100% - 32px); width: min(640px, calc(100% - 32px)); display: flex; flex-direction: column; overflow: hidden; }
+.cnc-gcode-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-shrink: 0; }
+.cnc-gcode-modal-actions { display: flex; gap: 6px; }
+.cnc-gcode-preview { margin: 0; text-align: left; overflow: auto; max-height: 380px; padding: 10px; border-radius: 6px;
+  background: var(--_dark-base); border: 1px solid var(--_dark-border); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.45; }
+.stats-card b.cnc-val-passed { color: var(--_accent-on-dark); }
+.stats-card b.cnc-val-incomplete { color: var(--_warn-on-dark); }
+.stats-card b.cnc-val-failed { color: var(--_danger-on-dark); }
+.stats-card b.cnc-val-none { color: var(--_dark-text-muted); }
+.cnc-sim-legend { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 6px; font-size: 11px; color: var(--_light-text-muted); }
+.cnc-sim-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.cnc-sim-swatch { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.cnc-sim-swatch-gouge { background: var(--_danger); }
+.cnc-sim-swatch-spec { background: var(--_accent); }
+.cnc-sim-swatch-rest { background: var(--_info); }
+.cnc-sim-swatch-raw { background: var(--_light-border); }

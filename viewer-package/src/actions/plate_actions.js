@@ -142,6 +142,7 @@ export function makePlateActions(deps) {
     if (r.cnc) {
       mergedStats.cnc = true
       mergedStats.validationStatus = r.validationStatus
+      if (Array.isArray(r.diagnostics)) mergedStats.diagnostics = r.diagnostics
     }
     setStats(statsFromKernel(mergedStats, r.throughput))
     setOverBed(!!r.stats.over_bed); setLayerCount(n)

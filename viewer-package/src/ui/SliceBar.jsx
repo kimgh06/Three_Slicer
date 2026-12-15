@@ -11,6 +11,7 @@ export default function SliceBar({
   //  and what Auto resolves to.
   plateRun = null, workers = 0, autoWorkers = 1, maxWorkers = 1, memoryWorkers = Infinity,
   slaResult = false, slaTech = false, cncTech = false, onExportSl1 = null, exporting = null, sl1Ready = null, onExportGcode3mf = null, onExportPlateGcode3mf = null,
+  onPreviewGcode = null,
   // GPU acceleration of the polygon booleans (core/gpu_acceleration.js): the settings map's raw `gpu_acceleration` value.
   //  onSetting(key, value) writes a viewer knob (`slice_workers`, `gpu_acceleration`) into the host's settings map.
   gpuSetting = null, onSetting,
@@ -68,6 +69,11 @@ export default function SliceBar({
       <ExportButton menuOpen={exportMenuOpen} onToggleMenu={toggleExportMenu} onCloseMenu={closeMenus} plateCount={plateCount} slaResult={slaResult} slaTech={slaTech} bedWarning={bedWarning} exporting={exporting} sl1Ready={sl1Ready}
         onExportSl1={onExportSl1} gcodeReady={gcodeReady} onExportGcode={onExportGcode} onExportGcode3mf={onExportGcode3mf}
         onExportPlateGcode3mf={onExportPlateGcode3mf} slicedPlateCount={slicedPlateCount} selectedPlate={selectedPlate} />
+      {cncTech && gcodeReady && onPreviewGcode && (
+        <button type="button" className="cnc-preview-gcode-btn" onClick={onPreviewGcode} data-testid="cnc-preview-gcode" title="Inspect generated G-code">
+          G-code
+        </button>
+      )}
       {/* Throughput, on its own row (the bar wraps) rather than inside the button label: the button is flex-sized
           in a narrow sidebar, and "Slicing… 62% · 21 layers/s" does not fit it at any useful font size. Rendered
           only while a rate exists, so the bar keeps its idle height between slices. Tabular figures — without them

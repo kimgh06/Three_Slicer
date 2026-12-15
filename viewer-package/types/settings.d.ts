@@ -200,3 +200,101 @@ export interface FilamentPresetsApi {
   /** The settings a material applies, ready to merge. `null` when unknown. */
   settingsFor(presetName: string): SlicerSettings | null
 }
+
+// ---- CNC milling settings & Feeds/Speeds presets ---------------------------------
+
+export const CNC_SCHEMA_VERSION: number
+export const CNC_TOOL_TYPES: readonly ['flat', 'ball', 'bull', 'vbit', 'drill']
+export const CNC_OP_TYPES: readonly ['face', 'profile', 'pocket', 'drill', 'rough3d', 'finishRaster', 'finishWaterline']
+export const CNC_MATERIALS: readonly Readonly<{ id: string; label: string }>[]
+
+export interface CncMachineSettings {
+  dialect: 'grbl' | 'grblhal' | 'linuxcnc'
+  units: 'mm' | 'in'
+  travelMin: [number, number, number]
+  travelMax: [number, number, number]
+  rapidRate: number
+  maxFeed: number
+  minRpm: number
+  maxRpm: number
+  supportsM6: boolean
+  toolChangeSeconds: number
+  spindleDwellSeconds: number
+  startGcode: string
+  endGcode: string
+}
+
+export interface CncSetupSettings {
+  stockMode: 'margin' | 'explicit'
+  stockMargin: number
+  stockMargins: { left: number; right: number; front: number; back: number; top: number; bottom: number }
+  stockMaterial: string
+  stockOpacity?: number
+  showStock?: boolean
+  wcsXY: string
+  wcsZFace: 'top' | 'bottom'
+  wcsMcsOffset: [number, number, number] | null
+  clearanceHeight: number
+  retractHeight: number
+  feedHeight: number
+  sacrificialDepth: number
+  tolerance: number
+  fixtures: Array<{ min: [number, number, number]; max: [number, number, number] }>
+}
+
+export interface CncTool {
+  id: string
+  number: number
+  name: string
+  type: 'flat' | 'ball' | 'bull' | 'vbit' | 'drill'
+  diameter: number
+  fluteLength: number
+  exposedLength: number
+  shankDiameter: number
+  flutes?: number
+  holderDiameter?: number
+  holderLength?: number
+  cornerRadius?: number
+  vAngle?: number
+}
+
+export interface CncOperation {
+  id: string
+  enabled: boolean
+  type: 'face' | 'profile' | 'pocket' | 'drill' | 'rough3d' | 'finishRaster' | 'finishWaterline'
+  toolId: string
+  region?: { kind?: string; holes?: Array<[number, number]>; loops?: Array<Array<[number, number]>> }
+  topHeight: number | null
+  bottomHeight: number | null
+  stepdown?: number
+  stepover?: number
+  side?: 'outside' | 'inside'
+  pattern?: 'offset' | 'zigzag'
+  entryMode?: 'plunge' | 'ramp' | 'helix'
+  radialAllowance?: number
+  axialAllowance?: number
+  angle?: number
+  peckDepth?: number
+  tabs?: Array<{ x: number; y: number; width: number; height: number }>
+  feed: number
+  plunge: number
+  rpm: number
+  tolerance: number
+}
+
+export function defaultCncMachine(): CncMachineSettings
+export function defaultCncSetup(): CncSetupSettings
+export function defaultCncTool(overrides?: Partial<CncTool>): CncTool
+export function defaultCncOperation(type?: CncOperation['type'], toolId?: string, id?: string): CncOperation
+export function deriveCncParams(settings?: SlicerSettings | null): Record<string, unknown>
+export function allowedToolTypesForOp(opType: string): string[]
+export function validateCncTool(tool: Partial<CncTool> | null | undefined): string[]
+export function validateCncOperation(op: Partial<CncOperation> | null | undefined, tool?: CncTool | null, machine?: CncMachineSettings | null): string[]
+export function serializeCncOperation(op: CncOperation | null | undefined): Partial<CncOperation> | null
+export function cncOperationDependencyKeys(ops: CncOperation[], setup: CncSetupSettings, tools: CncTool[], machine: CncMachineSettings, meshRevision?: string): string[]
+export function cncFeedsPreset(materialId: string, tool?: Partial<CncTool> | null): { rpm: number; feed: number; plunge: number; stepdown: number; stepover: number }
+export function cncDiagnosticHint(code: string): string
+export const DEFAULT_VC_BY_MATERIAL: Readonly<Record<string, number>>
+export function computeCncFeeds(opts: { diameter?: number; flutes?: number; vc?: number; fz?: number }): { rpm: number; feed: number }
+export function serializeToolLibrary(tools: CncTool[]): string
+export function parseToolLibrary(jsonText: string): CncTool[]
