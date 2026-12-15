@@ -90,7 +90,7 @@ const PASSTHROUGH_BOOL = ['independent_support_layer_height',
 //  the kernel gets the number of percent either way.
 const PASSTHROUGH_PERCENT = ['infill_wall_overlap', 'top_bottom_infill_wall_overlap']
 // coEnum options the kernel reads by their upstream spelling.
-const PASSTHROUGH_STR = ['wall_sequence', 'wall_direction']
+const PASSTHROUGH_STR = ['wall_sequence', 'wall_direction', 'gap_fill_target']
 // Per-filament vectors, one entry per filament, passed positionally like every other per-extruder array.
 //  filament_map is which physical extruder each filament sits in; density and cost turn extruded millimetres into
 //  the grams and currency the G-code footer reports. gap_infill_speed is per extruder rather than per filament; the

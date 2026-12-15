@@ -50,6 +50,7 @@ export const KERNEL_SETTING_KEYS = [
   "flush_volumes_matrix",
   "full_fan_speed_layer",
   "gap_fill_flow_ratio",
+  "gap_fill_target",
   "gap_infill_speed",
   "gcode_flavor",
   "hot_plate_temp",
