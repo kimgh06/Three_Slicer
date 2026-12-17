@@ -21,6 +21,7 @@ struct EmitPrecompute {
   Paths combinedSparseLines;
   double combinedSparseThickness = 0.0;
   bool brim=false;
+  bool hasTopBottom=false;
   int printFeed=0, bridgeFeed=0, supportFeed=0;
   RoleFeeds feeds;   // the feed per role on this layer (emit.cpp role_feeds); every role at printFeed without per-role speeds
   // The writer's per-layer regions (GcodeWriter overhang_area / internal_area), empty when not checked.

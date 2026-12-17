@@ -335,6 +335,7 @@ Params parse_params(const std::string& params_json) {
   p.wall_sequence                 = json_string(params_json,"wall_sequence",p.wall_sequence);
   p.wall_direction                = json_string(params_json,"wall_direction",p.wall_direction);
   p.filter_out_gap_fill           = json_number(params_json,"filter_out_gap_fill",p.filter_out_gap_fill);
+  p.gap_fill_target               = json_string(params_json,"gap_fill_target",p.gap_fill_target);
   p.gap_infill_speed              = json_number_array(params_json,"gap_infill_speed");
   p.infill_wall_overlap           = json_number(params_json,"infill_wall_overlap",p.infill_wall_overlap);
   p.top_bottom_infill_wall_overlap = json_number(params_json,"top_bottom_infill_wall_overlap",p.top_bottom_infill_wall_overlap);

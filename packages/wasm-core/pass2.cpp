@@ -28,7 +28,7 @@ ShellRegions shell_regions(const SliceContext& context, int layerIndex) {
     Paths& gap = out.gap;
     Paths& fillCore = out.fillCore;
     fillCore = layer.fill;
-    if (params.wall_generator == "arachne" && !layer.fill.empty()) {
+    if (params.has_gap_fill() && params.wall_generator == "arachne" && !layer.fill.empty()) {
       Paths opened = morph_open(layer.fill, lineWidth*0.5);
       gap = clip_paths(layer.fill, opened, ctDifference);
       gap = offset_paths(offset_paths(gap, -lineWidth*0.1), lineWidth*0.1);            // remove noise below 0.2w
@@ -39,6 +39,10 @@ ShellRegions shell_regions(const SliceContext& context, int layerIndex) {
     Paths bottomSolid;
     for (int j=layerIndex; j<=std::min(layerCount-1, layerIndex + params.top_shell_layers - 1); ++j) topSolid = union_paths(topSolid, layers[j].topSurface);
     for (int j=std::max(0, layerIndex - params.bottom_shell_layers + 1); j<=layerIndex; ++j) bottomSolid = union_paths(bottomSolid, layers[j].bottomSurface);
+    if (params.gap_fill_target == "topbottom" && topSolid.empty() && bottomSolid.empty() && !gap.empty()) {
+      gap.clear();
+      fillCore = layer.fill;
+    }
     Paths& solid = out.solid;
     solid = clip_paths(union_paths(topSolid, bottomSolid), fillCore, ctIntersection);
     // Bridge: the part of this layer's (layerIndex>0) exposed bottom ∩ solid that is not held up by support -> fan 100% + bridge_speed slowdown
@@ -234,7 +238,16 @@ EmitPrecompute precompute_layer_emit(const SliceContext& context, int layerIndex
     Paths solid = regions.solid;
     const Paths& bridge = regions.bridge;
     const Paths& sparse = regions.sparse;
-    if (!gap.empty()) precompute.gapLines = infill_clipped(gap, params.infill_angle, lineWidth);
+    precompute.hasTopBottom = !topSolid.empty() || !layers[layerIndex].bottomSurface.empty() || !solid.empty();
+    if (params.has_gap_fill() && !gap.empty()) {
+      precompute.gapLines = infill_clipped(gap, params.infill_angle, lineWidth);
+      if (params.filter_out_gap_fill > 0.0) {
+        precompute.gapLines.erase(
+          std::remove_if(precompute.gapLines.begin(), precompute.gapLines.end(),
+            [&](const Path& p) { return paths_length(Paths{p}, false) < params.filter_out_gap_fill; }),
+          precompute.gapLines.end());
+      }
+    }
     double solidAngle;
     if (layerIndex%2==0) solidAngle = 45.0;
     else solidAngle = 135.0;

@@ -173,18 +173,23 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
         else emit_loops(writer, toolpath, layerData.walls[wallIndex], layerZ, 1.0f, wallFeed, travelFeed, seamMode, seamContext, wallIndex==0);  // record the seam only for the outer wall (wallIndex==0)
       }
     }
-    writer.role_flow = role_flow_ratio(params, FlowRole::GapFill, writer.on_first_layer);
-    writer.set_feature((int)FlowRole::GapFill);
-    if (!layerData.classicGapFill.empty()) {
-      writer.raw("; gap-fill");
-      emit_lines_variable_width(writer, toolpath, layerData.classicGapFill, layerZ, layerData.thickness, params, 7.0f, feeds.of(FlowRole::GapFill), travelFeed);
-    }
     double defaultLineWidth = params.line_width;
     if (firstLayer) defaultLineWidth = params.initial_layer_line_width;
-    setWidth(defaultLineWidth);   // stage 21: gap/bridge use the default width
-    if (!gapLines.empty()) {
-      writer.raw("; gap-fill");
-      emit_lines(writer, toolpath, gapLines, layerZ, 7.0f, feeds.of(FlowRole::GapFill), travelFeed);
+    const bool emitGapFill = params.has_gap_fill() && !(params.gap_fill_target == "topbottom" && !precompute.hasTopBottom);
+    if (emitGapFill) {
+      writer.role_flow = role_flow_ratio(params, FlowRole::GapFill, writer.on_first_layer);
+      writer.set_feature((int)FlowRole::GapFill);
+      if (!layerData.classicGapFill.empty()) {
+        writer.raw("; gap-fill");
+        emit_lines_variable_width(writer, toolpath, layerData.classicGapFill, layerZ, layerData.thickness, params, 7.0f, feeds.of(FlowRole::GapFill), travelFeed);
+      }
+      setWidth(defaultLineWidth);   // stage 21: gap/bridge use the default width
+      if (!gapLines.empty()) {
+        writer.raw("; gap-fill");
+        emit_lines(writer, toolpath, gapLines, layerZ, 7.0f, feeds.of(FlowRole::GapFill), travelFeed);
+      }
+    } else {
+      setWidth(defaultLineWidth);
     }
     if (!bridgeLines.empty()) {
       writer.raw("; bridge (unsupported bottom: fan 100% + bridge_speed)");

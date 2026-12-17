@@ -304,8 +304,9 @@ struct Params {
   std::string wall_sequence="inner wall/outer wall";   // wall_sequence (inner wall/outer wall | outer wall/inner wall | inner-outer-inner wall)
   std::string wall_direction="ccw";                    // wall_direction (ccw | cw)
   double filter_out_gap_fill=0.0;                       // filter_out_gap_fill (mm): gap fill shorter than this is dropped
+  std::string gap_fill_target="everywhere";             // gap_fill_target (everywhere | topbottom | nowhere)
   std::vector<double> gap_infill_speed;                 // gap_infill_speed (mm/s, per extruder): a first entry of 0 turns gap fill off (upstream has_gap_fill); empty = the schema's 30
-  bool   has_gap_fill() const { return forTool(gap_infill_speed, 0, 30.0) > 0; }   // PerimeterGenerator.cpp:1205, the wall filament's entry
+  bool   has_gap_fill() const { return gap_fill_target != "nowhere" && forTool(gap_infill_speed, 0, 30.0) > 0; }   // PerimeterGenerator.cpp:1205, the wall filament's entry
   double infill_wall_overlap=15.0;                      // infill_wall_overlap (percent)
   double top_bottom_infill_wall_overlap=25.0;           // top_bottom_infill_wall_overlap (percent, first and topmost layer)
   bool   precise_outer_wall=true;                       // precise_outer_wall
