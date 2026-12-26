@@ -20,7 +20,7 @@ export function applyNegativeLook(mesh, negative) {
   mesh.material.needsUpdate = true
 }
 
-export function createSceneTools({ scene, camera, renderer, raycaster, pointer, toPointer, activeMeshes, objectsRef, extruderColorsRef, invalidate }) {
+export function createSceneTools({ scene, camera, renderer, raycaster, pointer, toPointer, activeMeshes, objectsRef, extruderColorsRef, restoreAppearance, invalidate }) {
   let onPick = null, press = null, onHover = null, snapping = false
   const edgeGrids = new WeakMap()   // per geometry, built on the first hover over it: three's EdgesGeometry walks every face
   const marks = new THREE.Group()
@@ -156,8 +156,8 @@ export function createSceneTools({ scene, camera, renderer, raycaster, pointer, 
     object.mesh.userData.negative = negative
     applyNegativeLook(object.mesh, negative)
     if (!negative) {
-      const color = extruderColorsRef.current[(object.extruder || 1) - 1]
-      if (color) object.mesh.material.color.set(color)
+      if (restoreAppearance) restoreAppearance(object)
+      else { const color = extruderColorsRef.current[(object.extruder || 1) - 1]; if (color) object.mesh.material.color.set(color) }
       object.mesh.position.y -= new THREE.Box3().setFromObject(object.mesh).min.y   // a print stands on the bed
       object.mesh.updateMatrixWorld(true)
     }

@@ -21,6 +21,8 @@
 
 // The two joined headings ride in one float, JOIN_STEPS levels each (start * JOIN_STEPS + end), exact below 2^24.
 //  A 2pi/4095 step moves a straight continuation's side corner by width * 4e-4 — far below a pixel.
+import { MAX_PAINT_EXTRUDERS } from './viewer_defaults.js'
+
 export const JOIN_STEPS = 4096
 const MITER_MAX_TURN = 140 * Math.PI / 180
 const SMOOTH_MAX_TURN = 45 * Math.PI / 180
@@ -34,11 +36,16 @@ export function packJoin(startHeading, endHeading) {
 
 export const SEG_VS = `
 precision highp float;
+precision highp int;
 
 uniform mat4 projectionMatrix;
 uniform mat4 modelViewMatrix;
 uniform float uLayerLo;
 uniform float uLayerHi;
+uniform int uUseToolPalette;
+uniform int uUseToolMaterial;
+uniform vec3 uToolColors[${MAX_PAINT_EXTRUDERS}];
+uniform vec4 uToolMat[${MAX_PAINT_EXTRUDERS}]; // [roughness, metalness, anisotropy, fresnel]
 
 in vec2  tpl;       // [end 0|1, ring 0..3]
 in vec3  iStart;
@@ -47,9 +54,13 @@ in vec2  iHW;       // [height, width]
 in float iColor;    // r<<16 | g<<8 | b
 in float iLayer;
 in float iJoin;     // packJoin(start heading, end heading)
+in float iTool;     // 0-based tool index per segment
 
 out vec3 vColor;
 out vec3 vNormal;
+out vec3 vViewDir;
+out vec3 vTangent;
+out vec4 vMat;
 
 // The colour rides in one float rather than three: it is swapped on every view-type change, and one
 // attribute upload beats three. Exact below 2^24, which 0xffffff is.
@@ -67,6 +78,9 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vColor = vec3(0.0);
     vNormal = vec3(0.0, 0.0, 1.0);
+    vViewDir = vec3(0.0, 0.0, 1.0);
+    vTangent = vec3(1.0, 0.0, 0.0);
+    vMat = vec4(0.55, 0.05, 0.0, 0.0);
     return;
   }
 
@@ -107,18 +121,35 @@ void main() {
   else                 { offset = -up   * halfHeight; normal = -up; }
 
   vec3 world = mix(iStart, iEnd, tpl.x) + offset;
+  vec4 mvPos = modelViewMatrix * vec4(world, 1.0);
 
   vNormal = normalize(mat3(modelViewMatrix) * normal);
+  vViewDir = normalize(-mvPos.xyz);
+  vTangent = normalize(mat3(modelViewMatrix) * vec3(dir, 0.0));
+
   vColor = unpackColor(iColor);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(world, 1.0);
+  if (uUseToolPalette == 1 && iTool >= 0.0 && iTool < float(${MAX_PAINT_EXTRUDERS})) {
+    vColor = uToolColors[int(iTool + 0.5)];
+  }
+  vMat = vec4(0.55, 0.05, 0.0, 0.0);
+  if (uUseToolMaterial == 1 && iTool >= 0.0 && iTool < float(${MAX_PAINT_EXTRUDERS})) {
+    vMat = uToolMat[int(iTool + 0.5)];
+  }
+  gl_Position = projectionMatrix * mvPos;
 }
 `
 
 export const SEG_FS = `
 precision highp float;
+precision highp int;
+
+uniform int uUseToolMaterial;
 
 in vec3 vColor;
 in vec3 vNormal;
+in vec3 vViewDir;
+in vec3 vTangent;
+in vec4 vMat;
 out vec4 fragColor;
 
 void main() {
@@ -126,7 +157,52 @@ void main() {
   vec3 n = normalize(vNormal);
   // A single head-on light plus a generous ambient. The point is to read the bead's ROUNDING — which
   //  face is up, which is the side — not to look lit.
-  float lambert = max(dot(n, normalize(vec3(0.35, 0.35, 1.0))), 0.0);
-  fragColor = vec4(vColor * (0.55 + 0.45 * lambert), 1.0);
+  vec3 L = normalize(vec3(0.35, 0.35, 1.0));
+  float lambert = max(dot(n, L), 0.0);
+  if (uUseToolMaterial == 0) {
+    fragColor = vec4(vColor * (0.55 + 0.45 * lambert), 1.0);
+    return;
+  }
+
+  float roughness = clamp(vMat.x, 0.05, 1.0);
+  float metalness = clamp(vMat.y, 0.0, 1.0);
+  float anisotropy = clamp(vMat.z, 0.0, 1.0);
+  float fresnelAmt = clamp(vMat.w, 0.0, 1.0);
+
+  vec3 V = normalize(vViewDir);
+  vec3 H = normalize(L + V);
+  vec3 T = normalize(vTangent);
+
+  float ndv = max(dot(n, V), 0.0);
+  float ndh = max(dot(n, H), 0.0);
+
+  // Convert sRGB filament hex to linear space so lighting matches Prepare's MeshPhysicalMaterial.
+  vec3 baseColor = pow(max(vColor, vec3(0.0)), vec3(2.2));
+
+  // Diffuse: matte has a softer high-roughness response; metallic reduces diffuse and tints specular.
+  float diffuseWeight = mix(1.0, 0.35, metalness);
+  float ambient = mix(0.26, 0.42, roughness);
+  float directDiff = mix(0.74, 0.58, roughness) * lambert;
+  vec3 diffuse = baseColor * diffuseWeight * (ambient + directDiff);
+
+  // Blinn-Phong specular lobe controlled by roughness.
+  float shininess = mix(96.0, 6.0, roughness * roughness);
+  float specStrength = mix(0.45, 0.05, roughness) * (1.0 + metalness * 0.8);
+  vec3 specColor = mix(vec3(1.0), baseColor, metalness);
+  float specLobe = pow(ndh, shininess) * specStrength;
+
+  // Silk anisotropic highlight along the extruded bead tangent.
+  float tdh = dot(T, H);
+  float sinTH = sqrt(max(0.0, 1.0 - tdh * tdh));
+  float anisoLobe = pow(sinTH, mix(24.0, 6.0, roughness)) * anisotropy * (0.35 + 0.65 * lambert);
+  vec3 anisoColor = mix(vec3(1.0), baseColor * 1.15, 0.55);
+
+  // Glossy/translucent Fresnel rim (opaque, no alpha blending).
+  float rim = pow(1.0 - ndv, 3.0) * fresnelAmt;
+  vec3 rimColor = mix(baseColor * 0.4 + vec3(0.6), vec3(1.0), 0.35);
+
+  vec3 lit = diffuse + specColor * specLobe + anisoColor * anisoLobe + rimColor * rim;
+  vec3 srgb = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2));
+  fragColor = vec4(srgb, 1.0);
 }
 `

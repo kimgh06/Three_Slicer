@@ -15,7 +15,7 @@ import { useStateRef } from './hooks/use_state_ref.js'
 import { useHostEvents } from './hooks/use_host_events.js'
 import { useInjection, useImportedGcode } from './hooks/use_injection.js'
 import { useMoveScrub } from './hooks/use_move_scrub.js'; import { useCncViewport } from './scene/use_cnc_viewport.js'
-import { useViewportHistory, undoRedoDirection } from './hooks/use_viewport_history.js'
+import { useViewportHistory, undoRedoDirection } from './hooks/use_viewport_history.js'; import { useFilamentSync } from './hooks/use_filament_sync.js'
 import { useThreeScene } from './scene/use_three_scene.js'
 import {
   makeToolpathView, useNoopSlicer, makeSupportPaint, paintKindOfMode, MAX_PAINT_EXTRUDERS,
@@ -246,9 +246,8 @@ export default function Viewport({
   //  Not in here: `fileInputRef`/`presetInputRef` (one picker each, and makePresetActions takes the OTHER one under
   //  the same key — a spread would make that a silent ordering question), and anything produced by a factory
   //  further down, which cannot exist yet.
-  const beforeSliceRef = useRef(null)      // set below: what a slice or export awaits before it reads the geometry
-  const wiring = {
-    beforeSliceRef,
+  const beforeSliceRef = useRef(null); const filamentMaterialsRef = useRef(null)
+  const wiring = { beforeSliceRef, filamentMaterialsRef,
     catalog: catalogProp, settings, setSettings, plateSettings, setPlateSettings,
     apiRef, workerRef, objectsRef, keyRef, clipboardRef, onSlicedRef, flushPaintRef,
     layersDataRef, toolpathRef, segDataRef, plateTpRef, lineWidthRef, plateResultsRef, plateOffsetsRef,
@@ -403,7 +402,7 @@ export default function Viewport({
   })
 
   // ---- Stage 20: manual painting — the support brush (enforcer/blocker) and the material brush ----
-  const { rebuildPaintOverlay, setPaintMode, clearPaint, registerSelector, flushPaint, beginPaintDrag, endPaintDrag, holdSelectorForSlice } = makeSupportPaint({
+  const { rebuildPaintOverlay, setPaintMode, clearPaint, registerSelector, flushPaint, beginPaintDrag, endPaintDrag, holdSelectorForSlice, recolorPaintOverlays } = makeSupportPaint({
     ...wiring, three, getWorker, paintStateCountsRef, paintDragRef,
     isSelectorSlicing: () => !!pendingSliceRef.current,
   })
@@ -464,9 +463,8 @@ export default function Viewport({
   //  project import adopts its filament list through `replaceAll`, and that has to run BEFORE the per-object
   //  extruder assignment: setObjectExtruder colours an object by looking its extruder up in this list, so with the
   //  default two cards every object above T2 would stay T1-coloured.
-  const { setExtColor, addFilament, removeFilament, replaceAll: applyProjectFilaments } = makeFilamentColors({
-    ...wiring, setExtruderColors, refreshObjects, applyViewColors, selectFilament,
-  })
+  const { setExtColor, addFilament, removeFilament, replaceAll: applyProjectFilaments } = makeFilamentColors({ ...wiring, setExtruderColors, refreshObjects, applyViewColors, recolorPaintOverlays, selectFilament })
+  filamentMaterialsRef.current = useFilamentSync({ settings, extruderColors, extruderColorsRef, setExtruderColors, apiRef, recolorPaintOverlays, applyViewColors }).current
 
   const { importedGcode, injectedGcode, gcodeOnly, growPlates, closeImportedGcode, enterCanvasMode, openGcodePlates } = useImportedGcode({ ...wiring, gcode, globalFrame, disposePlateToolpath, refreshSlicedCount, showPlateResult })   // a dropped .gcode.3mf (use_injection.js)
   // ---- Stage 26: model loading (STL/OBJ/3MF/AMF/PLY, cumulative) — the file picker, drag-and-drop and `files` ----
@@ -528,10 +526,9 @@ export default function Viewport({
   useEffect(() => {
     if (!stats) return
     const perTool = plateResultsRef.current[selectedPlateRef.current]?.stats?.filament_mm_by_tool
-    const usedTools = Array.isArray(perTool) ? perTool.filter(mm => mm > 0).length : 0
-    if (usedTools > 1 && viewTypeRef.current === 'feature') {
-      setViewType('filament'); applyViewColors()
-    }
+    const nonDefaultTool = Array.isArray(perTool) && perTool.some((mm, idx) => idx > 0 && mm > 0)
+    const hasCustomPalette = Array.isArray(settings?.filament_colour) && settings.filament_colour.length > 0
+    if ((nonDefaultTool || hasCustomPalette) && viewTypeRef.current === 'feature') { setViewType('filament'); applyViewColors() }
   }, [stats])   // eslint-disable-line react-hooks/exhaustive-deps
   // Plate-scoped support state for the Objects card (core/support_settings.js — reads the selected plate's
   //  effective map, writes its override; overhang shading below uses the same threshold the kernel slices with).

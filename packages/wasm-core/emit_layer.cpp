@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#ifdef PROFILE_WAVE
+#include <emscripten/emscripten.h>
+#endif
 
 // support_filament / support_interface_filament are upstream coInt filament indices: 0 = "Default" (keep the tool
 // that is loaded), 1..n = that filament, which is tool n-1 (Params::support_tool_of). Returning -1 for the default is what makes GcodeWriter::set_tool
@@ -59,6 +62,7 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
     (void)widths;
     (void)layerCount;
     writer.layer_z(layerZ, travelFeed);
+    if (!params.layer_tool_changes.empty()) use_tool(writer, params.layer_tool_at(layerZ));
     if (layerIndex + raftLayers == 1) writer.second_layer_begin();   // the second printed layer (the raft's layers come first)
 
     // --- Emission path: unpack the precompute_layer_emit results (aliases so the emission code stays untouched) ---
@@ -112,7 +116,9 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
         flow(FlowRole::Support);
         emit_lines(writer, toolpath, supportBaseLines, layerZ, 5.0f, feeds.of(FlowRole::Support), travelFeed);
       }
-      use_tool(writer, params.single_tool);
+      int modelTool = params.single_tool;
+      if (!params.layer_tool_changes.empty()) modelTool = params.layer_tool_at(layerZ);
+      use_tool(writer, modelTool);
     }
     if (params.enable_support && !layerData.supportTree.empty()) {                    // stages 18/19: the real organic tree support (per-path width)
       writer.raw("; support (organic tree — real ported TreeSupport)");
@@ -120,7 +126,9 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
       writer.role_flow = role_flow_ratio(params, FlowRole::Support, writer.on_first_layer);   // emit_lines_variable_width sets each branch's own section
       writer.set_feature((int)FlowRole::Support);
       emit_lines_variable_width(writer, toolpath, layerData.supportTree, layerZ, layerData.thickness, params, 5.0f, feeds.of(FlowRole::Support), travelFeed);
-      use_tool(writer, params.single_tool);
+      int modelTool = params.single_tool;
+      if (!params.layer_tool_changes.empty()) modelTool = params.layer_tool_at(layerZ);
+      use_tool(writer, modelTool);
     }
     if (!skirtBrimLoops.empty()) {
       flow(FlowRole::Skirt);
@@ -141,6 +149,9 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
       writer.set_e_per_mm(layerData.thickness, params);   // restore the default width/flow (for the infill that follows)
       g_current_segment_width=(float)defaultWidth;
     } else if (params.wall_generator != "arachne") {
+#ifdef PROFILE_WAVE
+      double em_t0 = emscripten_get_now();
+#endif
       // The classic generator's walls in upstream's print order (classic_bridge.cpp): each loop at the width upstream
       //  gave it (BBS's narrow external loop is thinner than outer_wall_line_width), thin walls at their own width.
       for (const ClassicWall& wall : layerData.classicWalls) {
@@ -157,6 +168,13 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
         if (wall.inset == 0 && scarfOn) emit_scarf_loop(writer, toolpath, wall.path, layerZ, layerData.thickness, wallFeed, travelFeed, seamMode, seamContext);
         else emit_loops(writer, toolpath, Paths{wall.path}, layerZ, 1.0f, wallFeed, travelFeed, seamMode, seamContext, wall.inset == 0);  // record the seam only for the outer wall
       }
+#ifdef PROFILE_WAVE
+      double em_t1 = emscripten_get_now();
+      if (layerIndex >= 10 && layerIndex <= 15) {
+        fprintf(stderr, "  [PROF EMIT L%d] walls=%.1fms (count=%zu island_polys=%zu)\n",
+                layerIndex, em_t1 - em_t0, layerData.classicWalls.size(), writer.island.size());
+      }
+#endif
     } else {
       for (size_t wallIndex=0; wallIndex<layerData.walls.size(); ++wallIndex) {
         FlowRole wallRole = FlowRole::InnerWall;
@@ -202,12 +220,22 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
       if (savedFan < 0) restoredFan = 0;
       writer.set_fan(restoredFan);
     }
+#ifdef PROFILE_WAVE
+    double em_t2 = emscripten_get_now();
+#endif
     writer.role_flow = role_flow_ratio(params, FlowRole::InternalSolid, writer.on_first_layer);
     writer.set_feature((int)FlowRole::InternalSolid);
     if (!solidLines.empty()) {   // stage 21: internal solid width
       setWidth(solidWidth);
       emit_lines(writer, toolpath, solidLines, layerZ, 3.0f, feeds.of(FlowRole::InternalSolid), travelFeed);
     }
+#ifdef PROFILE_WAVE
+    double em_t3 = emscripten_get_now();
+    if (layerIndex >= 10 && layerIndex <= 15) {
+      fprintf(stderr, "  [PROF EMIT L%d] solid=%.1fms (lines=%zu) gap_paths=%zu\n",
+              layerIndex, em_t3 - em_t2, solidLines.size(), layerData.classicGapFill.size());
+    }
+#endif
     if (!precompute.bottomLines.empty()) {
       writer.role_flow = role_flow_ratio(params, FlowRole::BottomSurface, writer.on_first_layer);
       writer.set_feature((int)FlowRole::BottomSurface);
@@ -273,10 +301,9 @@ void emit_layer_any(GcodeWriter& writer, std::vector<float>& toolpath, std::vect
   if (!writer.dry_run) {   // G003: copy when the cache is kept
     if (g_keep_island) writer.island = layerData.island;
     else writer.island = std::move(layerData.island);
-  }
-  if (!writer.dry_run) {
     writer.overhang_area = std::move(precompute.overhangArea);
     writer.internal_area = std::move(precompute.internalArea);
+    writer.reset_spatial_indices();
   }
   seamContext.randomState = 2654435761u * (uint32_t)(layerIndex+1);
   seamContext.marks = seam_marks_of(layerIndex);

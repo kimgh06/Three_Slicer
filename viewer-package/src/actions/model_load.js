@@ -86,7 +86,8 @@ function droppedFeatures(project, loaded) {
   const dropped = []
   if (loaded.some(o => o.paint?.fuzzy?.size)) dropped.push('fuzzy-skin painting')
   if (project.hasLayerHeightProfile) dropped.push('variable layer height')
-  if (project.hasCustomGcodePerLayer) dropped.push('per-layer custom G-code')
+  const unsupportedCustomGcode = project.hasUnsupportedCustomGcode ?? project.hasCustomGcodePerLayer
+  if (unsupportedCustomGcode) dropped.push('per-layer custom G-code')
   // A per-object override only counts if it names something the config schema knows — the rest of that metadata is
   //  bookkeeping (ids, thumbnails, mesh statistics) with nothing to apply.
   for (const meta of project.objectMeta.values()) {
@@ -201,10 +202,24 @@ export function makeModelLoad(deps) {
     //  Per-plate overrides once the plate count is final, and only for plates that exist: MAX_PLATES can cut the
     //  project short, and an override on an index past the last plate would attach itself to the next plate added.
     //  A project with settings replaces the overrides even when it carries none (see "Replace rather than merge").
-    if (imported?.applied || project.plateSettings) {
-      const kept = Object.fromEntries(Object.entries(project.plateSettings ?? {}).filter(([plate]) => Number(plate) < finalPlateCount))
+    if (imported?.applied || project.plateSettings || project.layerToolChanges) {
+      const kept = Object.fromEntries(
+        Object.entries(project.plateSettings ?? {})
+          .filter(([plate]) => Number(plate) < finalPlateCount)
+          .map(([plate, map]) => [plate, { ...map }])
+      )
+      const overrideCount = Object.keys(kept).length
+      let layerToolChangeCount = 0
+      if (project.layerToolChanges) {
+        for (const [plate, changes] of Object.entries(project.layerToolChanges)) {
+          if (Number(plate) >= finalPlateCount || !changes?.length) continue
+          kept[plate] = { ...(kept[plate] ?? {}), layer_tool_changes: changes }
+          layerToolChangeCount += changes.length
+        }
+      }
       setPlateSettings?.(() => kept)
-      if (Object.keys(kept).length) notices.push(`${Object.keys(kept).length} plate override(s)`)
+      if (overrideCount) notices.push(`${overrideCount} plate override(s)`)
+      if (layerToolChangeCount) notices.push(`${layerToolChangeCount} layer filament change(s)`)
     }
     const dropped = droppedFeatures(project, loaded)
     if (beyondLastPlate) dropped.push(`${beyondLastPlate} object(s) on plates past this viewer's limit`)

@@ -1,5 +1,5 @@
-import React from 'react'
-import { UNKNOWN_COLOR } from '../core/viewer_defaults.js'
+import React, { useState } from 'react'
+import { DEFAULT_FILAMENT_COLORS } from '../core/viewer_defaults.js'
 import { contourEngineText, supportEngineText } from '../core/gpu_acceleration.js'
 import { cncDiagnosticHint } from 'three-slicer-viewer/settings'
 
@@ -28,6 +28,7 @@ function filamentLabel(types, ids, index) {
 }
 
 export default function StatsCard({ stats, overBed, overBedText, overBedModel = true, extruderColors, filamentTypes, filamentIds }) {
+  const [collapsed, setCollapsed] = useState(false)
   if (!stats) return null
   if (stats.cnc || stats.cut_length_mm !== undefined) {
     const te = stats.timeEstimate ?? null
@@ -78,33 +79,60 @@ export default function StatsCard({ stats, overBed, overBedText, overBedModel = 
   const purgePerTool = Array.isArray(stats.filamentPurgePerTool) ? stats.filamentPurgePerTool : null
   const towerOf = (index) => (Number.isFinite(purgePerTool?.[index]) ? purgePerTool[index] : 0)
   const colors = Array.isArray(extruderColors) ? extruderColors : []
+  let toggleLabel = '−'
+  let toggleTitle = 'Collapse slice summary'
+  if (collapsed) {
+    toggleLabel = '+'
+    toggleTitle = 'Expand slice summary'
+  }
+  if (collapsed) {
+    return (
+      <div className="stat-head">
+        <span>
+          <b>{stats.layers}</b> layers
+          {typeof stats.timeSec === 'number' && stats.timeSec > 0 && (<> · <b>{hms(stats.timeSec)}</b></>)}
+          {overBed && ' · ⚠'}
+        </span>
+        <button type="button" className="stat-toggle" onClick={() => setCollapsed(false)} title={toggleTitle} aria-label={toggleTitle}>{toggleLabel}</button>
+      </div>
+    )
+  }
+  let toolGridClass = 'stat-tools'
+  if (usedTools > 3) toolGridClass = 'stat-tools stat-tools-grid'
   return (
     <>
-      <div><b>{stats.layers}</b> layers · <b>{stats.segments}</b> segments</div>
+      <div className="stat-head">
+        <div><b>{stats.layers}</b> layers · <b>{stats.segments}</b> segments</div>
+        <button type="button" className="stat-toggle" onClick={() => setCollapsed(true)} title={toggleTitle} aria-label={toggleTitle}>{toggleLabel}</button>
+      </div>
       {contourEngineText(stats.contour) && <div data-testid="contour-engine">{contourEngineText(stats.contour)}</div>}
       {supportEngineText(stats.support) && <div data-testid="support-engine">{supportEngineText(stats.support)}</div>}
-      {stats.sla
-        ? <div data-testid="resin-total">Resin <b>{(stats.resinMl ?? 0).toFixed(1)}</b> ml</div>
-        : <div>Filament <b>{stats.filament.toFixed(1)}</b> mm</div>}
-      {showBreakdown && perTool.map((millimetres, index) => (
-        Number.isFinite(millimetres) && millimetres > 0 ? (
-          <div className="stat-tool" key={index} data-testid={`filament-tool-${index}`}>
-            <span className="stat-swatch" style={{ background: colors[index] ?? UNKNOWN_COLOR }} />
-            T{index + 1}
-            {filamentLabel(filamentTypes, filamentIds, index) && (
-              <span className="stat-type" data-testid={`filament-type-${index}`}>
-                {filamentLabel(filamentTypes, filamentIds, index)}
-              </span>
-            )}
-            {' '}<b>{millimetres.toFixed(1)}</b> mm
-            {purgePerTool && towerOf(index) > 0 && (
-              <span className="stat-split" data-testid={`filament-tool-split-${index}`}>
-                {' '}(model {(millimetres - towerOf(index)).toFixed(1)} · tower {towerOf(index).toFixed(1)})
-              </span>
-            )}
-          </div>
-        ) : null
-      ))}
+      {stats.sla && <div data-testid="resin-total">Resin <b>{(stats.resinMl ?? 0).toFixed(1)}</b> ml</div>}
+      {!stats.sla && <div>Filament <b>{stats.filament.toFixed(1)}</b> mm</div>}
+      {showBreakdown && (
+        <div className={toolGridClass}>
+          {perTool.map((millimetres, index) => {
+            if (!Number.isFinite(millimetres) || millimetres <= 0) return null
+            const label = filamentLabel(filamentTypes, filamentIds, index)
+            const swatchBg = colors[index] ?? DEFAULT_FILAMENT_COLORS[index % DEFAULT_FILAMENT_COLORS.length]
+            return (
+              <div className="stat-tool" key={index} data-testid={`filament-tool-${index}`}>
+                <span className="stat-swatch" style={{ background: swatchBg }} />
+                T{index + 1}
+                {label && (
+                  <span className="stat-type" data-testid={`filament-type-${index}`}>{label}</span>
+                )}
+                {' '}<b>{millimetres.toFixed(1)}</b> mm
+                {purgePerTool && towerOf(index) > 0 && (
+                  <span className="stat-split" data-testid={`filament-tool-split-${index}`}>
+                    {' '}(model {(millimetres - towerOf(index)).toFixed(1)} · tower {towerOf(index).toFixed(1)})
+                  </span>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
       {showBreakdown && purge > 0 && (
         <div className="stat-tool" data-testid="filament-purge">
           <span className="stat-swatch stat-swatch-purge" />

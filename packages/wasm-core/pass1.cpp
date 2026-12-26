@@ -9,12 +9,16 @@
 #include "arachne_bridge.h"
 #include "classic_bridge.h"
 #include "clip_util.h"
+#include "clipper2/clipper.h"
 #include "emit.h"
 #include "slice_planes.h"
 #include "stage_cache.h"
 #include "treesupport_bridge.h"
 
 #include <emscripten/val.h>
+#ifdef PROFILE_WAVE
+#include <emscripten/emscripten.h>
+#endif
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -227,22 +231,87 @@ bool pass1_run(SliceContext& context) {
       }
       if (injectContours) layer.contour = contour_phase::contours[i];
       else {
+#ifdef PROFILE_WAVE
+      double p_t0 = emscripten_get_now();
+      size_t p_nseg = segments.size();
+#endif
       Paths loops = chain_polygons(segments);
-      layer.contour = SimplifyPolygons(loops, pftNonZero);
+#ifdef PROFILE_WAVE
+      double p_t1 = emscripten_get_now();
+      size_t p_nloops = loops.size();
+#endif
+      size_t loopPoints = 0;
+      for (const Path& loop : loops) loopPoints += loop.size();
+      if (loopPoints > 10000) {
+        if (params.gcode_resolution > 1e-9) {
+          CleanPolygons(loops, SCALE * params.gcode_resolution);
+          loops.erase(std::remove_if(loops.begin(), loops.end(),
+                                     [](const Path& path){ return path.size() < 3; }), loops.end());
+        }
+        Clipper2Lib::Paths64 subjects;
+        subjects.reserve(loops.size());
+        for (const Path& loop : loops) {
+          Clipper2Lib::Path64 path64;
+          path64.reserve(loop.size());
+          for (const IntPoint& pt : loop) path64.emplace_back((int64_t)pt.x(), (int64_t)pt.y());
+          subjects.push_back(std::move(path64));
+        }
+        Clipper2Lib::Paths64 united = Clipper2Lib::Union(subjects, Clipper2Lib::FillRule::NonZero);
+        layer.contour.reserve(united.size());
+        for (const Clipper2Lib::Path64& path64 : united) {
+          if (path64.size() < 3) continue;
+          Path outPath;
+          outPath.reserve(path64.size());
+          for (const Clipper2Lib::Point64& pt : path64) outPath.push_back(IntPoint((cInt)pt.x, (cInt)pt.y));
+          layer.contour.push_back(std::move(outPath));
+        }
+      } else {
+        layer.contour = SimplifyPolygons(loops, pftNonZero);
+      }
+#ifdef PROFILE_WAVE
+      double p_t2 = emscripten_get_now();
+      if (i >= 10 && i <= 15) {
+        size_t pts = 0;
+        for (const auto& p : layer.contour) pts += p.size();
+        fprintf(stderr, "[PROF P1 L%d] segs=%zu loops=%zu chain=%.1fms simp=%.1fms contour_polys=%zu pts=%zu\n",
+                i, p_nseg, p_nloops, p_t1 - p_t0, p_t2 - p_t1, layer.contour.size(), pts);
+      }
+#endif
       }   // NonZero on oriented loops (slice_planes.h): upstream's Regular mode; coincident shells union instead of cancelling
       // [early simplification — matching upstream] Upstream simplifies every contour to resolution right after slicing the mesh
       //  (TriangleMeshSlicer.cpp:2042 ex.simplify). The kernel passed raw contours straight through, so everything downstream (walls, infill,
       //  support, emission clipping) paid for high-density polygons. CleanPolygons (removal by perpendicular distance) gives an equivalent reduction —
       //  a different algorithm from DP but the same purpose. Low-density fixtures (golden) have corner spacing >> resolution, so nothing changes.
+#ifdef PROFILE_WAVE
+      double p_t3 = emscripten_get_now();
+#endif
       if (params.gcode_resolution > 1e-9) {
         CleanPolygons(layer.contour, SCALE * params.gcode_resolution);
         layer.contour.erase(std::remove_if(layer.contour.begin(), layer.contour.end(),
                                         [](const Path& path){ return path.size() < 3; }), layer.contour.end());
       }
+#ifdef PROFILE_WAVE
+      double p_t4 = emscripten_get_now();
+#endif
       if (!layer.contour.empty()) {
         layer.island = offset_paths(layer.contour, -lineWidth*0.5);   // travel guard region — moved here (parallel) from the serial offset in the emission loop
+#ifdef PROFILE_WAVE
+        double p_t5 = emscripten_get_now();
+#endif
         if (params.wall_generator != "arachne") {
           classic_walls(layer, params, i, layerCount);
+#ifdef PROFILE_WAVE
+          double p_t6 = emscripten_get_now();
+          if (i >= 10 && i <= 15) {
+            size_t ptsAfter = 0;
+            for (const auto& p : layer.contour) ptsAfter += p.size();
+            size_t islPts = 0;
+            for (const auto& p : layer.island) islPts += p.size();
+            fprintf(stderr, "[PROF P1 L%d] clean=%.1fms (polys=%zu pts=%zu) island_off=%.1fms (polys=%zu pts=%zu) classic=%.1fms (walls=%zu gap=%zu fill=%zu)\n",
+                    i, p_t4 - p_t3, layer.contour.size(), ptsAfter, p_t5 - p_t4, layer.island.size(), islPts, p_t6 - p_t5,
+                    layer.classicWalls.size(), layer.classicGapFill.size(), layer.fill.size());
+          }
+#endif
         } else {
         // Arachne mode keeps the walls and fill it had before the classic port: the fill comes from these offsets, and
         //  layer.walls is the emission fallback for a layer Arachne returns nothing for. The thick core (morph_open, width

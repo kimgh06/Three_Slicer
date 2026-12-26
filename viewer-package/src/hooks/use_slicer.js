@@ -137,7 +137,15 @@ export function useSlicer(deps) {
   const startP1Poll = () => {
     const sab = supSabRef.current; if (!sab) return
     stopSupPoll()
-    supPollRef.current = setInterval(() => { emitProgress(pass1Band(sab)) }, 150)
+    let lastSabValue = sab.arr[0]
+    supPollRef.current = setInterval(() => {
+      const current = sab.arr[0]
+      if (current !== lastSabValue) {
+        lastSabValue = current
+        pendingSliceRef.current?.kick?.()
+      }
+      emitProgress(pass1Band(sab))
+    }, 150)
   }
   function getWorker() {
     if (!workerRef.current) {
@@ -249,8 +257,18 @@ export function useSlicer(deps) {
     return new Promise((resolve, reject) => {
       // dev/test hooks (not set in production): __vpFail(n)=force a failure (ladder verification) · __vpStallNext=unresponsive worker (watchdog) · __vpWatchdogOnce=short watchdog (ms).
       if (typeof window !== 'undefined' && window.__vpFail && window.__vpFail(window.__vpSliceN = (window.__vpSliceN || 0) + 1)) { reject(new Error('forced failure (test hook)')); return }
-      const stall = (typeof window !== 'undefined' && window.__vpStallNext) ? (window.__vpStallNext = false, true) : false
-      const wdMs = (typeof window !== 'undefined' && window.__vpWatchdogOnce) ? ((v) => (window.__vpWatchdogOnce = 0, v))(window.__vpWatchdogOnce) : WATCHDOG_MS
+      let stall = false
+      if (typeof window !== 'undefined' && window.__vpStallNext) {
+        window.__vpStallNext = false
+        stall = true
+      }
+      let customWd = false
+      let wdMs = WATCHDOG_MS
+      if (typeof window !== 'undefined' && window.__vpWatchdogOnce) {
+        wdMs = window.__vpWatchdogOnce
+        window.__vpWatchdogOnce = 0
+        customWd = true
+      }
       streamAccumRef.current = { layers: [], gcode: [] }   // reset the streaming accumulator (layers arrive one by one)
       resetRate()   // a retry in the OOM ladder is a fresh slice, and last attempt's rate is not this one's
       let t = 0
@@ -258,15 +276,29 @@ export function useSlicer(deps) {
       const __ts = performance.now(); let __stage = ''   // [vp-prof] phase arrival timestamps (temporary)
       const note = (done, total) => {
         lastD = done; lastT = total
-        const N = total > 2 ? (total - 2) / 2 : 0
-        const st = !N ? '' : done < N ? 'PASS1…' : done === N ? 'PASS1-done' : done === N + 1 ? 'surf-done' : done === N + 2 ? 'support-done' : done === total ? 'emit-done' : 'emit…'
+        let N = 0
+        if (total > 2) N = (total - 2) / 2
+        let st = ''
+        if (N) {
+          if (done < N) st = 'PASS1…'
+          else if (done === N) st = 'PASS1-done'
+          else if (done === N + 1) st = 'surf-done'
+          else if (done === N + 2) st = 'support-done'
+          else if (done === total) st = 'emit-done'
+          else st = 'emit…'
+        }
         if (st && st !== __stage) { log.info(`[vp-prof] ${st} +${((performance.now() - __ts) / 1000).toFixed(1)}s`); __stage = st }
       }
-      // If the last progress was inside the surface/support window (d ∈ [N, N+2), N=(t−2)/2), use the relaxed limit — silence is normal there, so
-      //  the 60s watchdog would kill a healthy slice (measured: 774k tri support takes 19s+, and over 60s on slow or loaded machines).
+      // If we are still in PASS 1 before the first progress message (!lastT) or inside the surface/support window
+      //  (d ∈ [N, N+2), N=(t−2)/2), use the relaxed limit — silence is normal there on high-poly models, so the 60s
+      //  watchdog would kill a healthy slice. Always respect explicit test hooks (__vpWatchdogOnce / __vpStallNext).
       const curWd = () => {
-        const N = lastT > 2 ? (lastT - 2) / 2 : 0
-        return (N && lastD >= N && lastD < N + 2) ? SILENT_STAGE_MS : wdMs
+        if (customWd || stall) return wdMs
+        if (!lastT) return SILENT_STAGE_MS
+        let N = 0
+        if (lastT > 2) N = (lastT - 2) / 2
+        if (N && lastD >= N && lastD < N + 2) return SILENT_STAGE_MS
+        return wdMs
       }
       const stop = () => { if (t) { clearTimeout(t); t = 0 } }
       const kick = () => { stop(); const ms = curWd(); t = setTimeout(() => {
@@ -328,8 +360,10 @@ export function useSlicer(deps) {
     const fail = (msg) => { const p = settle(); try { wk?.terminate() } catch {} ; wk = null; sab = null; p?.reject(new Error(msg)) }
     const kick = () => {
       stopWatchdog()
-      const N = lastT > 2 ? (lastT - 2) / 2 : 0
-      const ms = (N && lastD >= N && lastD < N + 2) ? SILENT_STAGE_MS : WATCHDOG_MS
+      let N = 0
+      if (lastT > 2) N = (lastT - 2) / 2
+      let ms = WATCHDOG_MS
+      if (!lastT || (N && lastD >= N && lastD < N + 2)) ms = SILENT_STAGE_MS
       watchdog = setTimeout(() => fail(`watchdog: no progress for ${ms}ms — assuming memory pressure`), ms)
     }
     const spawn = () => {
@@ -399,9 +433,15 @@ export function useSlicer(deps) {
       wk.postMessage(message)
       if (cmd !== 'sla' && cmd !== 'cnc') {   // the two SAB bands between progress messages, as the selector path polls them
         stopPoll()
+        let lastSabValue = null
+        if (sab) lastSabValue = sab.arr[0]
         poll = setInterval(() => {
           if (!sab || !pending) return
-          const N = lastT > 2 ? (lastT - 2) / 2 : 0
+          const current = sab.arr[0]
+          if (lastSabValue !== null && current !== lastSabValue) kick()
+          lastSabValue = current
+          let N = 0
+          if (lastT > 2) N = (lastT - 2) / 2
           if (!lastT) onProgress?.(pass1Band(sab))
           else if (N && lastD === N + 1) onProgress?.(supportBand(sab, N, tSup))
         }, 150)
@@ -569,9 +609,17 @@ export function useSlicer(deps) {
     }
     if (downgradeRef.current) { params.sparse_infill_pattern = 'rectilinear'; params.infill_density = Math.min(params.infill_density ?? 0.15, 0.08); params.economy = true }  // downgrade retry
     if (typeof window !== 'undefined' && window.__vpForceTree) { params.enable_support = true; params.support_style = 'tree'; params.support_threshold_angle = 40 }  // stage-31 test hook: force tree support (not set in production)
-    // Omitted without seam paint, as every optional parameter is (AGENTS.md).
+    // Omitted without seam paint or height-based layer tool changes, as every optional parameter is (AGENTS.md).
     if (merged.seam?.enforcers.length) params.seam_enforcers = merged.seam.enforcers
     if (merged.seam?.blockers.length) params.seam_blockers = merged.seam.blockers
+    if (Array.isArray(effective.layer_tool_changes) && effective.layer_tool_changes.length) {
+      const layerToolChanges = []
+      for (const entry of effective.layer_tool_changes) {
+        if (!entry || !Number.isFinite(entry.z) || !Number.isInteger(entry.tool) || entry.tool < 0) continue
+        layerToolChanges.push({ z: entry.z, tool: entry.tool })
+      }
+      if (layerToolChanges.length) params.layer_tool_changes = layerToolChanges
+    }
     if (painted && typeof window !== 'undefined') window.__vpParams = params   // dev/test aid: the parameters actually handed to the kernel (the selector worker's — a pool run would race it)
     return params
   }

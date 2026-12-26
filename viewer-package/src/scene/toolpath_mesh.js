@@ -5,7 +5,9 @@
 // be consumed from a page that already has three loaded.
 import { SEG_VS, SEG_FS, packJoin } from '../core/toolpath_shaders.js'
 import { THEME } from '../core/theme.js'
-import { CNC_RAPID_COLOR } from '../core/toolpath_palette.js'
+import { CNC_RAPID_COLOR, TOOL_COLOR, hexToRgb } from '../core/toolpath_palette.js'
+import { MAX_PAINT_EXTRUDERS } from '../core/viewer_defaults.js'
+import { FILAMENT_MATERIAL_PRESETS, packToolMaterialVec4 } from '../core/filament_materials.js'
 import { LOD_LEVELS, baseLayerTop, decimateLayers, typicalLayerHeight, projectedPixels, chooseLevel } from '../core/toolpath_lod.js'
 import { moveCursor, topMoveLayer } from '../core/toolpath_segments.js'
 
@@ -46,6 +48,9 @@ export function makeToolpath(THREE, data) {
   const iColor = new Float32Array(nSeg)
   const iLayer = new Float32Array(nSeg)
   const iJoin = new Float32Array(nSeg)
+  const iTool = new Float32Array(nSeg)
+  const vTool = meta?.vTool
+  let maxTool = 0
 
   for (let s = 0; s < nSeg; s++) {
     const a = (s * 2) * 4, b = (s * 2 + 1) * 4
@@ -55,6 +60,10 @@ export function makeToolpath(THREE, data) {
     iColor[s] = hwa[a + 3]                       // the feature-view colour, until setColors replaces it
     iLayer[s] = meta.vLayer[s * 2]
     iJoin[s] = packJoin(hwa[a + 2], hwa[b + 2])
+    let tool = 0
+    if (vTool) tool = vTool[s * 2]
+    iTool[s] = tool
+    if (tool > maxTool) maxTool = tool
   }
 
   const geometry = new THREE.InstancedBufferGeometry()
@@ -67,11 +76,13 @@ export function makeToolpath(THREE, data) {
   geometry.setAttribute('iColor', colorAttr)
   geometry.setAttribute('iLayer', new THREE.InstancedBufferAttribute(iLayer, 1))
   geometry.setAttribute('iJoin', new THREE.InstancedBufferAttribute(iJoin, 1))
+  geometry.setAttribute('iTool', new THREE.InstancedBufferAttribute(iTool, 1))
   geometry.instanceCount = nSeg
   // The instances move themselves in the vertex shader, so the template's own tiny bounds are meaningless
   //  to the frustum culler — it would cull the whole plate the moment the template's origin left the view.
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), (data.maxAbs || 1) * 2)
 
+  const defaultMat = packToolMaterialVec4(FILAMENT_MATERIAL_PRESETS.pla)
   const material = new THREE.RawShaderMaterial({
     vertexShader: SEG_VS,
     fragmentShader: SEG_FS,
@@ -80,7 +91,22 @@ export function makeToolpath(THREE, data) {
     //  inside of a bead seen through its open end. Drawing those doubled the GPU time of a frame: measured on a
     //  14.6M-segment scene (6 plates, M5 Pro, DPR 2), 53.6 -> 29.4 ms with back faces culled.
     side: THREE.FrontSide,
-    uniforms: { uLayerLo: { value: 0 }, uLayerHi: { value: Math.max(0, layerCount - 1) } },
+    uniforms: {
+      uLayerLo: { value: 0 },
+      uLayerHi: { value: Math.max(0, layerCount - 1) },
+      uUseToolPalette: { value: 0 },
+      uUseToolMaterial: { value: 0 },
+      uToolColors: {
+        value: Array.from({ length: MAX_PAINT_EXTRUDERS }, (_v, t) => {
+          const c = TOOL_COLOR[t % TOOL_COLOR.length]
+          return new THREE.Vector3(c[0], c[1], c[2])
+        }),
+      },
+      uToolMat: {
+        value: Array.from({ length: MAX_PAINT_EXTRUDERS }, () =>
+          new THREE.Vector4(defaultMat[0], defaultMat[1], defaultMat[2], defaultMat[3])),
+      },
+    },
   })
 
   const mesh = new THREE.Mesh(geometry, material)
@@ -95,13 +121,14 @@ export function makeToolpath(THREE, data) {
     const n = source.length
     const lStart = new Float32Array(n * 3), lEnd = new Float32Array(n * 3), lHW = new Float32Array(n * 2)
     const lColor = new Float32Array(n), lLayer = new Float32Array(n), lJoin = new Float32Array(n)
+    const lTool = new Float32Array(n)
     for (let j = 0; j < n; j++) {
       const s = source[j], height = iHW[s * 2]
       const drop = (layers[j] - 1) * height / 2    // the bead covers its group, so its centre moves down
       lStart[j * 3] = iStart[s * 3]; lStart[j * 3 + 1] = iStart[s * 3 + 1]; lStart[j * 3 + 2] = iStart[s * 3 + 2] - drop
       lEnd[j * 3] = iEnd[s * 3]; lEnd[j * 3 + 1] = iEnd[s * 3 + 1]; lEnd[j * 3 + 2] = iEnd[s * 3 + 2] - drop
       lHW[j * 2] = height * layers[j]; lHW[j * 2 + 1] = iHW[s * 2 + 1]
-      lColor[j] = iColor[s]; lLayer[j] = iLayer[s]; lJoin[j] = iJoin[s]
+      lColor[j] = iColor[s]; lLayer[j] = iLayer[s]; lJoin[j] = iJoin[s]; lTool[j] = iTool[s]
     }
     const levelGeometry = new THREE.InstancedBufferGeometry()
     levelGeometry.setAttribute('tpl', geometry.attributes.tpl)
@@ -113,6 +140,7 @@ export function makeToolpath(THREE, data) {
     levelGeometry.setAttribute('iColor', levelColorAttr)
     levelGeometry.setAttribute('iLayer', new THREE.InstancedBufferAttribute(lLayer, 1))
     levelGeometry.setAttribute('iJoin', new THREE.InstancedBufferAttribute(lJoin, 1))
+    levelGeometry.setAttribute('iTool', new THREE.InstancedBufferAttribute(lTool, 1))
     levelGeometry.instanceCount = n
     const levelMesh = new THREE.Mesh(levelGeometry, material)
     levelMesh.frustumCulled = false
@@ -201,11 +229,32 @@ export function makeToolpath(THREE, data) {
     return { ...cursor, layer }
   }
 
+  const setToolPalette = (colorsHexArray, materialsPresetArray, enabled) => {
+    if (!enabled || maxTool >= MAX_PAINT_EXTRUDERS) {
+      material.uniforms.uUseToolPalette.value = 0
+      material.uniforms.uUseToolMaterial.value = 0
+      return false
+    }
+    const toolColors = material.uniforms.uToolColors.value
+    const toolMats = material.uniforms.uToolMat.value
+    for (let t = 0; t < MAX_PAINT_EXTRUDERS; t++) {
+      let rgb = TOOL_COLOR[t % TOOL_COLOR.length]
+      if (colorsHexArray && colorsHexArray[t]) rgb = hexToRgb(colorsHexArray[t])
+      toolColors[t].set(rgb[0], rgb[1], rgb[2])
+      const packed = packToolMaterialVec4(materialsPresetArray?.[t] ?? FILAMENT_MATERIAL_PRESETS.pla)
+      toolMats[t].set(packed[0], packed[1], packed[2], packed[3])
+    }
+    material.uniforms.uUseToolPalette.value = 1
+    material.uniforms.uUseToolMaterial.value = 1
+    return true
+  }
+
   return {
     mesh,
     travLines,
     setLayerRange,
     setMoveRange,
+    setToolPalette,
     data,
     setVisibleLayers: (n) => setLayerRange(0, (n | 0) - 1),
     setTravelVisible: (visible) => { travLines.visible = !!visible },

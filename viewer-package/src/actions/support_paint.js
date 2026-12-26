@@ -247,6 +247,13 @@ export function makeSupportPaint(deps) {
     three.current.invalidate?.()   // worker message path (scene changed without a React re-render)
   }
   function clearPaintOverlay() { disposeOverlayMeshes(); paintOverlayRef.current = null }
+  function recolorPaintOverlays() {
+    for (const [state, mesh] of paintOverlayRef.current?.entries?.() ?? []) {
+      mesh.material?.color?.set?.(overlayColorFor(state))
+    }
+    refreshStoredOverlays()
+    three.current?.invalidate?.()
+  }
   // Every object the selector does NOT hold draws its paint from the store, so a plate keeps its paint on screen
   //  while another one is painted — the kernel overlay above only ever covers the held mesh, and painting a second
   //  plate used to make the first plate's paint look erased (it was only undrawn). The triangles are the kernel's
@@ -543,6 +550,6 @@ export function makeSupportPaint(deps) {
     })
   }
 
-  return { rebuildPaintOverlay, clearPaintOverlay, setPaintMode, clearPaint, registerSelector, flushPaint, refreshStoredOverlays,
+  return { rebuildPaintOverlay, clearPaintOverlay, recolorPaintOverlays, setPaintMode, clearPaint, registerSelector, flushPaint, refreshStoredOverlays,
            beginPaintDrag, endPaintDrag, holdSelectorForSlice }
 }

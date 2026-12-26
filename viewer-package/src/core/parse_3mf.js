@@ -133,6 +133,56 @@ function parseModelSettings(xml) {
   return { objects, plates, volumes, partVolumes }
 }
 
+function parseCustomGcodePerLayer(xml) {
+  const byPlate = {}
+  let totalToolChanges = 0
+  let hasUnsupported = false
+  const PLATE_RE = /<plate\b[^>]*>([\s\S]*?)<\/plate>/g
+  let plateMatch
+  let plateSeq = 0
+  while ((plateMatch = PLATE_RE.exec(xml))) {
+    const body = plateMatch[1]
+    const infoTag = /<plate_info\b[^>]*>/.exec(body)
+    let plateIndex = plateSeq
+    if (infoTag) {
+      const rawId = Number(attr(infoTag[0], 'id'))
+      if (Number.isInteger(rawId) && rawId >= 1) plateIndex = rawId - 1
+    }
+    plateSeq++
+    const entries = []
+    for (const tag of body.match(/<layer\b[^>]*>/g) || []) {
+      const type = attr(tag, 'type')
+      const gcode = attr(tag, 'gcode')
+      const z = Number(attr(tag, 'top_z'))
+      const extruder = Number(attr(tag, 'extruder'))
+      const isToolChange = type === '2' || gcode === 'tool_change'
+      if (isToolChange && Number.isFinite(z) && Number.isInteger(extruder) && extruder >= 1) {
+        const entry = { z, tool: extruder - 1 }
+        const color = attr(tag, 'color')
+        if (color) entry.color = color
+        entries.push(entry)
+        totalToolChanges++
+      } else {
+        hasUnsupported = true
+      }
+    }
+    if (entries.length) {
+      entries.sort((a, b) => a.z - b.z)
+      if (byPlate[plateIndex]) {
+        byPlate[plateIndex] = [...byPlate[plateIndex], ...entries].sort((a, b) => a.z - b.z)
+      } else {
+        byPlate[plateIndex] = entries
+      }
+    }
+  }
+  let layerToolChanges = null
+  if (totalToolChanges > 0) layerToolChanges = byPlate
+  return {
+    layerToolChanges,
+    hasUnsupportedCustomGcode: hasUnsupported || totalToolChanges === 0,
+  }
+}
+
 const SLA_CAPABILITIES = Object.freeze({
   manualSupportPoints: 'prepared-roundtrip',
   drainHoles: 'preserved-unsupported',
@@ -184,6 +234,8 @@ function readProject(files, dec) {
     plates: [],            // [{index, objectIds}]
     hasLayerHeightProfile: false,
     hasCustomGcodePerLayer: false,
+    hasUnsupportedCustomGcode: false,
+    layerToolChanges: null,
     volumeMeta: new Map(),
     partVolumeMeta: new Map(),
     sla: { capabilities: { ...SLA_CAPABILITIES }, issues: [], supportPoints: new Map(), drainHoles: new Map() },
@@ -255,7 +307,13 @@ function readProject(files, dec) {
       return { position: values.slice(0, 3).map((value, axis) => value + normal[axis]), normal, radius: values[6], height: values[7] - 1 }
     })
   project.hasLayerHeightProfile = !!text('Metadata/layer_heights_profile.txt')?.trim()
-  project.hasCustomGcodePerLayer = !!text('Metadata/custom_gcode_per_layer.xml')?.trim()
+  const customGcodeXml = text('Metadata/custom_gcode_per_layer.xml')
+  if (customGcodeXml?.trim()) {
+    project.hasCustomGcodePerLayer = true
+    const parsedCustom = parseCustomGcodePerLayer(customGcodeXml)
+    project.layerToolChanges = parsedCustom.layerToolChanges
+    project.hasUnsupportedCustomGcode = parsedCustom.hasUnsupportedCustomGcode
+  }
   return project
 }
 

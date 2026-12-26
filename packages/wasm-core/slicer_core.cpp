@@ -503,7 +503,7 @@ em::val slice(em::val stl_bytes, std::string params_json, em::val onProgress) {
   unsigned precomputeHardwareThreads = thread_limit::hardware_threads();
   if (!precomputeHardwareThreads) precomputeHardwareThreads = 4;
   const bool parallelEmit = !params.spiral_mode && !scarfOn && writer.pe_slope <= 0.0 && !writer.emit_pe_tags
-                       && !realPE;   // conditions under which G003 parallel emission is possible (otherwise serial fallback)
+                       && !realPE && params.layer_tool_changes.empty();   // conditions under which G003 parallel emission is possible (otherwise serial fallback)
   //  Arachne walls emit through the writer's own GcodeWriter and the thread_local width state like every other role, so arachne is
   //  not among them: it was, and a 1.13M-facet hybrid plate with arachne walls emitted on one thread (emit 3.2 -> 1.7 s
   //  threaded; G-code, toolpaths and widths byte-identical to st on it and on a 3M-facet arachne model).
@@ -760,6 +760,7 @@ em::val slice(em::val stl_bytes, std::string params_json, em::val onProgress) {
       writer.pe_reset();
       if (g_keep_island) writer.island = layerData.island;   // G003
       else writer.island = std::move(layerData.island);
+      writer.reset_spatial_indices();
       seamContext.randomState = 2654435761u * (uint32_t)(i+1);
       g_segment_widths = &widths;
       g_current_segment_width = (float)lineWidth;

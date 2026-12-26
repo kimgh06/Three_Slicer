@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,247 @@ static const char* const TOOLCHANGE_SLOT = ";_TOOLCHANGE_SLOT ";
 struct ExtrusionBedOverflow {
   double x = 0.0, y = 0.0, z = 0.0;
   bool any() const { return x > 0.0 || y > 0.0 || z > 0.0; }
+};
+
+// Lightweight Y-strip spatial index for polygon sets (island, internal_area). Built lazily once per layer on first
+//  query so travel checks on dense relief layers (50k+ vertices) run in O(1..k) per travel instead of O(N) Clipper
+//  or unindexed edge scans.
+struct PolySpatialIndex {
+  struct Edge {
+    cInt x0, y0, x1, y1;
+    cInt minX, maxX, minY, maxY;
+  };
+  bool built = false;
+  cInt minX = 0, maxX = 0, minY = 0, maxY = 0;
+  double invStripHeight = 0.0;
+  int stripCount = 0;
+  std::vector<Edge> edges;
+  std::vector<std::vector<int>> strips;
+
+  void reset() {
+    built = false;
+    stripCount = 0;
+    edges.clear();
+    strips.clear();
+  }
+
+  void ensure_built(const Paths& paths) {
+    if (built) return;
+    built = true;
+    edges.clear();
+    strips.clear();
+    size_t totalVerts = 0;
+    for (const Path& poly : paths) {
+      if (poly.size() >= 3) totalVerts += poly.size();
+    }
+    if (totalVerts == 0) return;
+    edges.reserve(totalVerts);
+    minX = minY = std::numeric_limits<cInt>::max();
+    maxX = maxY = std::numeric_limits<cInt>::min();
+    for (const Path& poly : paths) {
+      const size_t n = poly.size();
+      if (n < 3) continue;
+      for (size_t i = 0; i < n; ++i) {
+        const IntPoint& a = poly[i];
+        const IntPoint& b = poly[(i + 1) % n];
+        if (a.x() == b.x() && a.y() == b.y()) continue;
+        Edge e;
+        e.x0 = a.x();
+        e.y0 = a.y();
+        e.x1 = b.x();
+        e.y1 = b.y();
+        e.minX = std::min(e.x0, e.x1);
+        e.maxX = std::max(e.x0, e.x1);
+        e.minY = std::min(e.y0, e.y1);
+        e.maxY = std::max(e.y0, e.y1);
+        if (e.minX < minX) minX = e.minX;
+        if (e.maxX > maxX) maxX = e.maxX;
+        if (e.minY < minY) minY = e.minY;
+        if (e.maxY > maxY) maxY = e.maxY;
+        edges.push_back(e);
+      }
+    }
+    if (edges.empty()) return;
+    stripCount = std::min(256, std::max(1, (int)(edges.size() / 16)));
+    const double spanY = (double)(maxY - minY);
+    if (spanY <= 0.0) {
+      stripCount = 1;
+      invStripHeight = 0.0;
+    } else {
+      invStripHeight = (double)stripCount / spanY;
+    }
+    strips.resize((size_t)stripCount);
+    for (int idx = 0; idx < (int)edges.size(); ++idx) {
+      const Edge& e = edges[(size_t)idx];
+      int s0 = strip_of(e.minY);
+      int s1 = strip_of(e.maxY);
+      for (int s = s0; s <= s1; ++s) strips[(size_t)s].push_back(idx);
+    }
+  }
+
+  inline int strip_of(cInt y) const {
+    if (stripCount <= 1) return 0;
+    int s = (int)((double)(y - minY) * invStripHeight);
+    if (s < 0) s = 0;
+    if (s >= stripCount) s = stripCount - 1;
+    return s;
+  }
+
+  static inline int orient128(cInt ox, cInt oy, cInt ax, cInt ay, cInt bx, cInt by) {
+    const __int128 cross = (__int128)(ax - ox) * (__int128)(by - oy) - (__int128)(ay - oy) * (__int128)(bx - ox);
+    if (cross > 0) return 1;
+    if (cross < 0) return -1;
+    return 0;
+  }
+
+  bool point_inside(cInt px, cInt py) const {
+    if (edges.empty()) return false;
+    if (px < minX || px > maxX || py < minY || py > maxY) return false;
+    const std::vector<int>& bucket = strips[(size_t)strip_of(py)];
+    bool inside = false;
+    for (int idx : bucket) {
+      const Edge& e = edges[(size_t)idx];
+      if (e.minY > py || e.maxY < py || e.maxX < px) continue;
+      if (px >= e.minX && orient128(e.x0, e.y0, e.x1, e.y1, px, py) == 0) return true;
+      const bool y0Above = e.y0 > py;
+      const bool y1Above = e.y1 > py;
+      if (y0Above != y1Above) {
+        const __int128 lhs = (__int128)(px - e.x0) * (__int128)(e.y1 - e.y0);
+        const __int128 rhs = (__int128)(py - e.y0) * (__int128)(e.x1 - e.x0);
+        if (e.y1 > e.y0) {
+          if (lhs < rhs) inside = !inside;
+        } else {
+          if (lhs > rhs) inside = !inside;
+        }
+      }
+    }
+    return inside;
+  }
+
+  bool segment_no_crossing_and_inside(cInt x1, cInt y1, cInt x2, cInt y2) const {
+    if (edges.empty()) return false;
+    const cInt segMinX = std::min(x1, x2);
+    const cInt segMaxX = std::max(x1, x2);
+    const cInt segMinY = std::min(y1, y2);
+    const cInt segMaxY = std::max(y1, y2);
+    if (segMaxX < minX || segMinX > maxX || segMaxY < minY || segMinY > maxY) return false;
+    const int s0 = strip_of(segMinY);
+    const int s1 = strip_of(segMaxY);
+    for (int s = s0; s <= s1; ++s) {
+      for (int idx : strips[(size_t)s]) {
+        const Edge& e = edges[(size_t)idx];
+        if (e.maxX < segMinX || e.minX > segMaxX || e.maxY < segMinY || e.minY > segMaxY) continue;
+        const int o1 = orient128(x1, y1, x2, y2, e.x0, e.y0);
+        const int o2 = orient128(x1, y1, x2, y2, e.x1, e.y1);
+        if (o1 * o2 >= 0) continue;
+        const int o3 = orient128(e.x0, e.y0, e.x1, e.y1, x1, y1);
+        const int o4 = orient128(e.x0, e.y0, e.x1, e.y1, x2, y2);
+        if (o3 * o4 < 0) return false;
+      }
+    }
+    return point_inside((x1 + x2) / 2, (y1 + y2) / 2);
+  }
+
+  bool segment_inside_with_tolerance(double startX, double startY, double endX, double endY, double tolMm) const {
+    if (edges.empty()) return false;
+    const cInt x1 = (cInt)std::llround(startX * SCALE);
+    const cInt y1 = (cInt)std::llround(startY * SCALE);
+    const cInt x2 = (cInt)std::llround(endX * SCALE);
+    const cInt y2 = (cInt)std::llround(endY * SCALE);
+    const double fullLength = std::hypot(endX - startX, endY - startY);
+    if (fullLength < 1e-9) return point_inside(x1, y1);
+    const cInt segMinX = std::min(x1, x2);
+    const cInt segMaxX = std::max(x1, x2);
+    const cInt segMinY = std::min(y1, y2);
+    const cInt segMaxY = std::max(y1, y2);
+    if (segMaxX < minX || segMinX > maxX || segMaxY < minY || segMinY > maxY) return false;
+    const double dx = (double)(x2 - x1);
+    const double dy = (double)(y2 - y1);
+    const double lenSq = dx * dx + dy * dy;
+    std::vector<double> cuts;
+    const int s0 = strip_of(segMinY);
+    const int s1 = strip_of(segMaxY);
+    for (int s = s0; s <= s1; ++s) {
+      for (int idx : strips[(size_t)s]) {
+        const Edge& e = edges[(size_t)idx];
+        if (e.maxX < segMinX || e.minX > segMaxX || e.maxY < segMinY || e.minY > segMaxY) continue;
+        const double ex = (double)(e.x1 - e.x0);
+        const double ey = (double)(e.y1 - e.y0);
+        const double denom = dx * ey - dy * ex;
+        if (std::fabs(denom) < 1e-9) {
+          if (orient128(x1, y1, x2, y2, e.x0, e.y0) == 0 && lenSq > 0.0) {
+            double t0 = ((double)(e.x0 - x1) * dx + (double)(e.y0 - y1) * dy) / lenSq;
+            double t1 = ((double)(e.x1 - x1) * dx + (double)(e.y1 - y1) * dy) / lenSq;
+            if (t0 > 0.0 && t0 < 1.0) cuts.push_back(t0);
+            if (t1 > 0.0 && t1 < 1.0) cuts.push_back(t1);
+          }
+          continue;
+        }
+        const double rx = (double)(e.x0 - x1);
+        const double ry = (double)(e.y0 - y1);
+        const double t = (rx * ey - ry * ex) / denom;
+        const double u = (rx * dy - ry * dx) / denom;
+        if (t > 0.0 && t < 1.0 && u >= -1e-9 && u <= 1.0 + 1e-9) {
+          cuts.push_back(t);
+        }
+      }
+    }
+    if (cuts.empty()) {
+      return point_inside((x1 + x2) / 2, (y1 + y2) / 2);
+    }
+    cuts.push_back(0.0);
+    cuts.push_back(1.0);
+    std::sort(cuts.begin(), cuts.end());
+    double insideFraction = 0.0;
+    for (size_t k = 0; k + 1 < cuts.size(); ++k) {
+      const double span = cuts[k + 1] - cuts[k];
+      if (span < 1e-12) continue;
+      const double midT = 0.5 * (cuts[k] + cuts[k + 1]);
+      const cInt mx = (cInt)std::llround((double)x1 + dx * midT);
+      const cInt my = (cInt)std::llround((double)y1 + dy * midT);
+      if (point_inside(mx, my)) insideFraction += span;
+    }
+    return insideFraction * fullLength >= fullLength - tolMm;
+  }
+
+  std::vector<double> segment_crossings(double startX, double startY, double endX, double endY) const {
+    std::vector<double> cuts;
+    if (edges.empty()) return cuts;
+    const cInt x1 = (cInt)std::llround(startX * SCALE);
+    const cInt y1 = (cInt)std::llround(startY * SCALE);
+    const cInt x2 = (cInt)std::llround(endX * SCALE);
+    const cInt y2 = (cInt)std::llround(endY * SCALE);
+    const cInt segMinX = std::min(x1, x2) - 2;
+    const cInt segMaxX = std::max(x1, x2) + 2;
+    const cInt segMinY = std::min(y1, y2) - 2;
+    const cInt segMaxY = std::max(y1, y2) + 2;
+    if (segMaxX < minX || segMinX > maxX || segMaxY < minY || segMinY > maxY) return cuts;
+    const double dx = endX - startX;
+    const double dy = endY - startY;
+    const int s0 = strip_of(segMinY);
+    const int s1 = strip_of(segMaxY);
+    for (int s = s0; s <= s1; ++s) {
+      for (int idx : strips[(size_t)s]) {
+        const Edge& e = edges[(size_t)idx];
+        if (e.maxX < segMinX || e.minX > segMaxX || e.maxY < segMinY || e.minY > segMaxY) continue;
+        // An edge spanning multiple strips is tested once, in the first strip that overlaps [s0, s1].
+        if (s > s0 && strip_of(e.minY) < s) continue;
+        const double edgeStartX = e.x0 * INV;
+        const double edgeStartY = e.y0 * INV;
+        const double edgeDeltaX = e.x1 * INV - edgeStartX;
+        const double edgeDeltaY = e.y1 * INV - edgeStartY;
+        const double denominator = dx * edgeDeltaY - dy * edgeDeltaX;
+        if (std::fabs(denominator) < 1e-12) continue;
+        const double segmentFraction = ((edgeStartX - startX) * edgeDeltaY - (edgeStartY - startY) * edgeDeltaX) / denominator;
+        const double edgeFraction = ((edgeStartX - startX) * dy - (edgeStartY - startY) * dx) / denominator;
+        if (segmentFraction > 1e-9 && segmentFraction < 1.0 - 1e-9 && edgeFraction >= 0.0 && edgeFraction <= 1.0) {
+          cuts.push_back(segmentFraction);
+        }
+      }
+    }
+    std::sort(cuts.begin(), cuts.end());
+    return cuts;
+  }
 };
 
 // ---- G-code writer (relative E, z_hop, parameterized retraction) ----------------
@@ -265,10 +507,17 @@ struct GcodeWriter {
   }
   // Stage 6: wall-avoiding travel
   Paths  island;                   // region travels should stay inside (inside the walls). Empty means no check.
+  mutable PolySpatialIndex island_index;
   // reduce_infill_retraction (GCode::needs_retraction): a travel that stays inside the layer's internal region (the
   //  slice minus its top and bottom surfaces) and leads to something other than a wall is not retracted, unless the
   //  last extrusion was the outer wall. Empty = the option is off or the layer has no internal region.
   Paths  internal_area;
+  mutable PolySpatialIndex internal_area_index;
+  void reset_spatial_indices() {
+    island_index.reset();
+    internal_area_index.reset();
+    overhang_index.reset();
+  }
   int    last_extrusion_role=-1;   // reset on every layer (layer_z), so the parallel writers start where st starts
   bool   avoid_walls=false;
   long   wall_crossings=0;         // number of travels that actually crossed a wall (for cross-checking)
@@ -487,12 +736,9 @@ struct GcodeWriter {
   // True when the straight line A->B lies entirely inside internal_area (RetractWhenCrossingPerimeters::
   //  travel_inside_internal_regions: diff_pl(travel, island).empty()).
   bool inside_internal_area(double startX, double startY, double endX, double endY) const {
-    Path segment;
-    segment.push_back(IntPoint((cInt)std::llround(startX*SCALE),(cInt)std::llround(startY*SCALE)));
-    segment.push_back(IntPoint((cInt)std::llround(endX*SCALE),(cInt)std::llround(endY*SCALE)));
-    Paths travelPaths;
-    travelPaths.push_back(segment);
-    return paths_length(clip_open(travelPaths, internal_area), false) >= std::hypot(endX-startX, endY-startY) - 1e-3;
+    if (internal_area.empty()) return false;
+    internal_area_index.ensure_built(internal_area);
+    return internal_area_index.segment_inside_with_tolerance(startX, startY, endX, endY, 1e-3);
   }
   // True when the straight line A->B lies (almost) entirely inside the island (inside the walls)
   bool segment_inside(double startX,double startY,double endX,double endY){
@@ -574,34 +820,8 @@ struct GcodeWriter {
     const cInt y1=(cInt)std::llround(startY*SCALE);
     const cInt x2=(cInt)std::llround(endX*SCALE);
     const cInt y2=(cInt)std::llround(endY*SCALE);
-    auto orient=[](cInt originX,cInt originY,cInt firstX,cInt firstY,cInt secondX,cInt secondY)->int{
-      long long cross=(long long)(firstX-originX)*(long long)(secondY-originY)-(long long)(firstY-originY)*(long long)(secondX-originX);
-      if (cross > 0) return 1;
-      if (cross < 0) return -1;
-      return 0;
-    };
-    for (const Path& polygon : island){
-      size_t vertexCount=polygon.size();
-      if (vertexCount<3) continue;
-      for (size_t i=0;i<vertexCount;++i){
-        const IntPoint& edgeStart=polygon[i];
-        const IntPoint& edgeEnd=polygon[(i+1)%vertexCount];
-        int edgeStartSide=orient(x1,y1,x2,y2,edgeStart.x(),edgeStart.y());
-        int edgeEndSide=orient(x1,y1,x2,y2,edgeEnd.x(),edgeEnd.y());
-        if (edgeStartSide*edgeEndSide>=0) continue;
-        int segmentStartSide=orient(edgeStart.x(),edgeStart.y(),edgeEnd.x(),edgeEnd.y(),x1,y1);
-        int segmentEndSide=orient(edgeStart.x(),edgeStart.y(),edgeEnd.x(),edgeEnd.y(),x2,y2);
-        if (segmentStartSide*segmentEndSide<0) return false;   // proper intersection -> crosses the boundary
-      }
-    }
-    IntPoint midpoint((x1+x2)/2,(y1+y2)/2);      // no crossing -> decide by whether the midpoint is inside
-    int containingCount=0;
-    for (const Path& polygon : island){
-      int location=PointInPolygon(midpoint,polygon);
-      if (location==-1) return true;
-      if (location!=0) ++containingCount;
-    }
-    return (containingCount&1)==1;
+    island_index.ensure_built(island);
+    return island_index.segment_no_crossing_and_inside(x1, y1, x2, y2);
   }
   void travel(double x, double y, int travelFeed) {
     double distance = std::hypot(x-position_x, y-position_y);
@@ -783,12 +1003,14 @@ struct GcodeWriter {
   // ponytail: a segment is judged by its two ends against one region, the line width of the print (not each wall's
   //  own), and without upstream's curled-line distance or its smoothing between neighbouring points.
   Paths overhang_area;
+  mutable PolySpatialIndex overhang_index;
   double line_width = 0.42;   // the print's line width (gcode_writer_setup_machine), the overhang pieces' scale
   bool outside_overhang_area(double x, double y) const {
-    const IntPoint point((cInt)std::llround(x*SCALE), (cInt)std::llround(y*SCALE));
-    int inside = 0;
-    for (const Path& polygon : overhang_area) if (PointInPolygon(point, polygon) != 0) ++inside;
-    return (inside & 1) == 0;
+    if (overhang_area.empty()) return true;
+    overhang_index.ensure_built(overhang_area);
+    const cInt px = (cInt)std::llround(x * SCALE);
+    const cInt py = (cInt)std::llround(y * SCALE);
+    return !overhang_index.point_inside(px, py);
   }
   bool checks_overhang_segments() const {
     return cooling_markers && fan_overhang && !overhang_area.empty() &&
@@ -798,25 +1020,9 @@ struct GcodeWriter {
   //  adds these points to the path (estimate_points_properties ADD_INTERSECTIONS) so that only the part of a line
   //  that leaves the layer below gets the fan.
   std::vector<double> overhang_crossings(double startX, double startY, double endX, double endY) const {
-    std::vector<double> cuts;
-    const double dx = endX - startX;
-    const double dy = endY - startY;
-    for (const Path& polygon : overhang_area) {
-      const size_t vertexCount = polygon.size();
-      for (size_t k = 0; k < vertexCount; ++k) {
-        const double edgeStartX = polygon[k].x()*INV;
-        const double edgeStartY = polygon[k].y()*INV;
-        const double edgeDeltaX = polygon[(k+1)%vertexCount].x()*INV - edgeStartX;
-        const double edgeDeltaY = polygon[(k+1)%vertexCount].y()*INV - edgeStartY;
-        const double denominator = dx*edgeDeltaY - dy*edgeDeltaX;
-        if (std::fabs(denominator) < 1e-12) continue;
-        const double segmentFraction = ((edgeStartX-startX)*edgeDeltaY - (edgeStartY-startY)*edgeDeltaX) / denominator;
-        const double edgeFraction = ((edgeStartX-startX)*dy - (edgeStartY-startY)*dx) / denominator;
-        if (segmentFraction > 1e-9 && segmentFraction < 1-1e-9 && edgeFraction >= 0 && edgeFraction <= 1) cuts.push_back(segmentFraction);
-      }
-    }
-    std::sort(cuts.begin(), cuts.end());
-    return cuts;
+    if (overhang_area.empty()) return {};
+    overhang_index.ensure_built(overhang_area);
+    return overhang_index.segment_crossings(startX, startY, endX, endY);
   }
   bool overhang_touches(double startX, double startY, double endX, double endY) const {
     return outside_overhang_area(startX, startY) || outside_overhang_area(endX, endY) || !overhang_crossings(startX, startY, endX, endY).empty();

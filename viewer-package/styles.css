@@ -201,13 +201,20 @@
   background: rgba(var(--_warn-deep-rgb), .94); border: 1px solid var(--_warn-deep-border); border-radius: 10px;
   padding: 8px 13px; font-size: 12.5px; color: var(--_warn-on-dark); }
 
-/* Preview stats card, bottom left */
-.stats-card { position: absolute; left: 14px; bottom: 32px; background: rgba(var(--_dark-surface-rgb), .93); border: 1px solid var(--_dark-border);
-  border-radius: 10px; padding: 10px 14px; font-size: 13px; line-height: 1.7; z-index: 2; color: var(--_dark-text); }
+/* Preview stats card, bottom left — compact and collapsible so multi-filament summaries never block the model. */
+.stats-card { position: absolute; left: 12px; bottom: 30px; max-width: 310px; max-height: 45%; overflow-y: auto;
+  background: rgba(var(--_dark-surface-rgb), .86); border: 1px solid var(--_dark-border);
+  border-radius: 8px; padding: 7px 10px; font-size: 11.5px; line-height: 1.45; z-index: 2; color: var(--_dark-text); text-align: left; }
 .stats-card b { color: var(--_accent-on-dark); }
+.stat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.stat-toggle { flex: 0 0 auto; width: 18px; height: 18px; padding: 0; border-radius: 4px; border: 1px solid var(--_dark-border);
+  background: var(--_dark-control); color: var(--_dark-text-muted); font-size: 12px; line-height: 16px; cursor: pointer; }
+.stat-toggle:hover { background: var(--_dark-control-hover); color: var(--_dark-text); }
+.stat-tools { margin-top: 2px; }
+.stat-tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 8px; }
 /* Per-extruder filament breakdown under the total — indented so it reads as a detail of the line above. */
-.stat-tool { display: flex; align-items: center; gap: 5px; font-size: 12px; margin-left: 10px; }
-.stat-swatch { width: 9px; height: 9px; border-radius: 2px; border: 1px solid rgba(255,255,255,.28); flex: 0 0 auto; }
+.stat-tool { display: flex; align-items: center; gap: 4px; font-size: 11px; white-space: nowrap; }
+.stat-swatch { width: 8px; height: 8px; border-radius: 2px; border: 1px solid var(--_dark-border-strong); flex: 0 0 auto; }
 /* Purge belongs to no extruder, so it gets hatching rather than a colour that would read as a fifth tool. */
 .stat-swatch-purge { background: repeating-linear-gradient(45deg, var(--_dark-text-faint) 0 2px, var(--_dark-border-strong) 2px 4px); }
 

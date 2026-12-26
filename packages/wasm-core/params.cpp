@@ -1,6 +1,7 @@
 // params.cpp — extracted verbatim from slicer_core.cpp (pure code move; no behavior change).
 #include "params.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 
@@ -57,6 +58,27 @@ static std::vector<std::string> json_string_array(const std::string& json, const
     out.push_back(json.substr(position + 1, end - position - 1));
     position = end + 1;
   }
+  return out;
+}
+// `"layer_tool_changes": [{"z":1.04,"tool":1}, ...]` -> sorted vector of height-based tool changes (HueForge).
+static std::vector<Params::LayerToolChange> json_layer_tool_changes(const std::string& json, const char* key) {
+  std::vector<Params::LayerToolChange> out;
+  size_t position = json_find_value(json, key);
+  if (position == std::string::npos || position >= json.size() || json[position] != '[') return out;
+  for (++position; position < json.size() && json[position] != ']'; ) {
+    while (position < json.size() && json[position] != '{' && json[position] != ']') ++position;
+    if (position >= json.size() || json[position] == ']') break;
+    size_t close = json.find('}', position + 1);
+    if (close == std::string::npos) break;
+    std::string entry = json.substr(position, close - position + 1);
+    double z = json_number(entry, "z", -1.0);
+    int tool = (int)json_number(entry, "tool", -1.0);
+    if (z >= 0.0 && tool >= 0) out.push_back({ z, tool });
+    position = close + 1;
+  }
+  std::sort(out.begin(), out.end(), [](const Params::LayerToolChange& a, const Params::LayerToolChange& b) {
+    return a.z < b.z;
+  });
   return out;
 }
 static bool json_bool(const std::string& json, const char* key, bool fallback) {
@@ -307,6 +329,7 @@ Params parse_params(const std::string& params_json) {
   p.mm_group_splits               = json_number_array(params_json,"mm_group_splits");
   p.mm_group_tools                = json_number_array(params_json,"mm_group_tools");
   p.single_tool                   = std::max(0, (int)json_number(params_json,"single_tool",p.single_tool));
+  p.layer_tool_changes            = json_layer_tool_changes(params_json,"layer_tool_changes");
   p.outer_wall_filament_id        = (int)json_number(params_json,"outer_wall_filament_id",p.outer_wall_filament_id);
   p.inner_wall_filament_id        = (int)json_number(params_json,"inner_wall_filament_id",p.inner_wall_filament_id);
   p.sparse_infill_filament_id     = (int)json_number(params_json,"sparse_infill_filament_id",p.sparse_infill_filament_id);

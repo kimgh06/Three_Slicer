@@ -5,7 +5,7 @@
 // the structural roles (wall, solid) sit at the warm end, the filler roles cooler, and support/skirt stay
 // desaturated so they read as scaffolding rather than as part of the object.
 
-import { UNKNOWN_COLOR } from './viewer_defaults.js'
+import { UNKNOWN_COLOR, DEFAULT_FILAMENT_COLORS } from './viewer_defaults.js'
 
 /** Toolpath role -> [r,g,b] in 0..1. Role 0 is travel and is drawn as a line, not a bead. */
 export const TYPE_COLOR = {
@@ -35,13 +35,6 @@ export const TYPE_LABEL = {
   12: 'Cut', 13: 'Plunge', 14: 'Lead',
 }
 
-/** Categorical per-extruder colours for the Filament view. The stream carries a tool index and nothing about
- *  the material, and a machine may have more extruders than entries — so index this MODULO its length. */
-export const TOOL_COLOR = [
-  [0.90, 0.26, 0.30], [0.27, 0.60, 0.93], [0.36, 0.78, 0.42], [0.98, 0.72, 0.20],
-  [0.72, 0.42, 0.90], [0.20, 0.78, 0.80], [0.95, 0.50, 0.72], [0.60, 0.60, 0.64],
-]
-
 /** '#rrggbb' (or 'rrggbb') -> [r,g,b] in 0..1. Anything unparseable comes back as UNKNOWN_COLOR rather than NaN:
  *  a bad colour must not become a NaN that propagates into an attribute buffer. */
 export function hexToRgb(hex) {
@@ -50,6 +43,10 @@ export function hexToRgb(hex) {
   const n = parseInt(m[1], 16)
   return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]
 }
+
+/** Categorical per-extruder colours for the Filament view — derived from DEFAULT_FILAMENT_COLORS so Prepare,
+ *  Preview, legends and G-code export share one single fallback palette. */
+export const TOOL_COLOR = DEFAULT_FILAMENT_COLORS.map(hexToRgb)
 
 /** [r,g,b] in 0..1 -> r<<16 | g<<8 | b, the form the shader unpacks. Exact in float32 below 2^24, which
  *  0xffffff is, so a colour survives the round trip through a Float32Array attribute unchanged. */

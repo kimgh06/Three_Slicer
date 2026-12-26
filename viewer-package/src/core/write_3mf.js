@@ -428,6 +428,27 @@ export async function write3MFProject(objects, settings, opts = {}) {
   if (drainLines.length)
     files['Metadata/Slic3r_PE_sla_drain_holes.txt'] = strToU8(`drain_holes_format_version=1\n${drainLines.join('\n')}\n`)
 
+  const customGcodePlates = []
+  for (let plate = 0; plate < plateCount; plate++) {
+    const changes = plateSettings?.[plate]?.layer_tool_changes
+    if (!Array.isArray(changes) || !changes.length) continue
+    const lines = [`<plate>\n`, `<plate_info id="${plate + 1}"/>\n`]
+    for (const entry of changes) {
+      if (!entry || !Number.isFinite(entry.z) || !Number.isInteger(entry.tool) || entry.tool < 0) continue
+      const color = xmlEscape(entry.color ?? '')
+      lines.push(`<layer top_z="${entry.z}" type="2" extruder="${entry.tool + 1}" color="${color}" extra="" gcode="tool_change"/>\n`)
+    }
+    if (lines.length > 2) {
+      lines.push('</plate>\n')
+      customGcodePlates.push(lines.join(''))
+    }
+  }
+  if (customGcodePlates.length) {
+    files['Metadata/custom_gcode_per_layer.xml'] = strToU8(
+      '<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n' + customGcodePlates.join('') + '</custom_gcodes_per_layer>\n'
+    )
+  }
+
   // level 3, not the 6 that looks like the safe default: a 3mf is XML, which deflate shreds at any level, so 6
   //  buys nothing here and costs the user seconds of a frozen tab. Measured on a 980k-facet sphere (79MB of XML):
   //  level 6 = 1445ms -> 7.94MB, level 3 = 781ms -> 7.92MB. Level 3 is both faster AND smaller on this input;
