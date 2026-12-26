@@ -19,20 +19,27 @@ export { DEFAULT_FILAMENT_COLORS }
 export function makeFilamentColors(deps) {
   const {
     extruderColorsRef, setExtruderColors, setSettings, apiRef, objectsRef, clipboardRef, refreshObjects, applyViewColors, selectFilament,
+    recolorPaintOverlays,
   } = deps
 
   const mirrorToSettings = () => setSettings?.(prev => ({ ...prev, filament_colour: [...extruderColorsRef.current] }))
 
   function setExtColor(index, hex) {
-    setExtruderColors(colors => colors.map((color, i) => (i === index ? hex : color)))
+    setExtruderColors(colors => colors.map((color, i) => {
+      if (i === index) return hex
+      return color
+    }))
     mirrorToSettings()
     apiRef.current?.recolorObjects()
-    applyViewColors()
+    recolorPaintOverlays?.()
+    applyViewColors?.()
   }
 
   function addFilament() {
-    setExtruderColors(colors => (colors.length >= MAX_PAINT_EXTRUDERS
-      ? colors : [...colors, DEFAULT_FILAMENT_COLORS[colors.length] || UNKNOWN_COLOR]))
+    setExtruderColors(colors => {
+      if (colors.length >= MAX_PAINT_EXTRUDERS) return colors
+      return [...colors, DEFAULT_FILAMENT_COLORS[colors.length] || UNKNOWN_COLOR]
+    })
     mirrorToSettings()
   }
 
@@ -42,7 +49,8 @@ export function makeFilamentColors(deps) {
     const colors = extruderColorsRef.current
     if (colors.length <= 1) return
     // The card passes the selected extruder's index; a bare call (older hosts) still removes the last one.
-    const removed = Number.isInteger(index) ? Math.min(Math.max(index, 0), colors.length - 1) : colors.length - 1
+    let removed = colors.length - 1
+    if (Number.isInteger(index)) removed = Math.min(Math.max(index, 0), colors.length - 1)
     setExtruderColors(colors.filter((_color, i) => i !== removed))
     mirrorToSettings()
     const extruderAfterRemoval = (extruder) => {
@@ -57,6 +65,8 @@ export function makeFilamentColors(deps) {
     // The clipboard holds an object outside the scene, and a paste would otherwise bring back the old slot number.
     if (clipboardRef?.current) clipboardRef.current.extruder = extruderAfterRemoval(clipboardRef.current.extruder || 1)
     apiRef.current?.recolorObjects()
+    recolorPaintOverlays?.()
+    applyViewColors?.()
     refreshObjects()
     // The slot the selection pointed at may be gone, or may now be past the end. selectFilament moves the card and
     //  the brush together, which is what stops the two from drifting apart the moment a filament is deleted.
@@ -72,7 +82,8 @@ export function makeFilamentColors(deps) {
     setExtruderColors(next)
     mirrorToSettings()
     apiRef.current?.recolorObjects()
-    applyViewColors()
+    recolorPaintOverlays?.()
+    applyViewColors?.()
   }
 
   return { setExtColor, addFilament, removeFilament, replaceAll }

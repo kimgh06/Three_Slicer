@@ -5,7 +5,7 @@
 // preview keeps rendering, the estimate keeps reading plausibly, and Export keeps handing out G-code the current
 // settings would not produce.
 //   run: node viewer-package/tests/test_stale_slice.mjs
-import { sameSettings, survivesSettingsChange, changedPlates, stalePlateKeys } from '../src/core/slice_staleness.js'
+import { VISUAL_ONLY_SETTINGS, sameSettings, survivesSettingsChange, changedPlates, stalePlateKeys } from '../src/core/slice_staleness.js'
 
 let failures = 0
 const check = (label, condition, detail = '') => {
@@ -31,6 +31,15 @@ check('a different array IS a change',
   !sameSettings({ printable_area: bed }, { printable_area: [[0, 0], [250, 0], [250, 200], [0, 200]] }))
 check('an empty map equals an empty map', sameSettings({}, {}))
 check('null is handled like an empty map', sameSettings(null, {}))
+check('VISUAL_ONLY_SETTINGS includes filament_colour', VISUAL_ONLY_SETTINGS.has('filament_colour'))
+check('changing filament_colour alone is not a settings change',
+  sameSettings({ layer_height: 0.2, filament_colour: ['#ff0000'] }, { layer_height: 0.2, filament_colour: ['#00ff00'] }))
+check('adding filament_colour alone is not a settings change',
+  sameSettings({ layer_height: 0.2 }, { layer_height: 0.2, filament_colour: ['#00ff00'] }))
+check('removing filament_colour alone is not a settings change',
+  sameSettings({ layer_height: 0.2, filament_colour: ['#ff0000'] }, { layer_height: 0.2 }))
+check('changing filament_colour alongside a slice setting IS a change',
+  !sameSettings({ layer_height: 0.2, filament_colour: ['#ff0000'] }, { layer_height: 0.3, filament_colour: ['#00ff00'] }))
 
 console.log('\n[staleness: which results survive]')
 // An imported archive is not a slice of these settings and never claimed to be — and the import itself WRITES
@@ -50,6 +59,8 @@ check('an override appearing is a change for that plate', JSON.stringify(changed
 check('an override disappearing is a change for that plate', JSON.stringify(changedPlates({ 2: { layer_height: 0.1 } }, {})) === '[2]')
 check('an empty override appearing equals no override (omission)', changedPlates({}, { 0: {} }).length === 0)
 check('undefined maps are empty maps', changedPlates(undefined, undefined).length === 0)
+check('changing filament_colour in a plate override does not mark the plate changed',
+  changedPlates({ 0: { filament_colour: ['#111111'] } }, { 0: { filament_colour: ['#222222'] } }).length === 0)
 
 console.log('\n[per-plate staleness: which results drop]')
 const results = { 0: { stats: { layers: 10 } }, 1: { stats: { layers: 20 } }, 2: { stats: { sla: true, sla_raster: true } } }
@@ -57,6 +68,10 @@ check('a global change drops every non-survivor', JSON.stringify(stalePlateKeys(
 check('a plate-1 override change drops plate 1 alone', JSON.stringify(stalePlateKeys(results, false, [1])) === '["1"]')
 check('an .sl1 archive survives even a targeted change', stalePlateKeys(results, false, [2]).length === 0)
 check('no change drops nothing', stalePlateKeys(results, false, []).length === 0)
+const colorOnlyGlobalChanged = !sameSettings({ filament_colour: ['#ff0000'] }, { filament_colour: ['#00ff00'] })
+const colorOnlyPlatesChanged = changedPlates({ 0: { filament_colour: ['#ff0000'] } }, { 0: { filament_colour: ['#00ff00'] } })
+check('changing filament_colour alone invalidates no plates',
+  stalePlateKeys(results, colorOnlyGlobalChanged, colorOnlyPlatesChanged).length === 0)
 
 // The cache-identity chain: tune plate 1, re-slice it, then tune plate 2 — plate 1's fresh result must ride
 // through untouched (not merely "not listed": the same object, byte for byte the same reference).

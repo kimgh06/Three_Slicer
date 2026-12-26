@@ -11,6 +11,10 @@
 #include <cmath>
 #include <string>
 #include <vector>
+#ifdef PROFILE_WAVE
+#include <cstdio>
+#include <emscripten/emscripten.h>
+#endif
 
 // The split of one layer's fill area into gap fill, shells, exposed bridge and sparse infill. Moved out of
 //  precompute_layer_emit unchanged so the adaptive/support cubic octree (issue 80) reads the same regions PASS2 prints.
@@ -36,9 +40,35 @@ ShellRegions shell_regions(const SliceContext& context, int layerIndex) {
     }
 
     Paths& topSolid = out.topSolid;
+    const int topEnd = std::min(layerCount - 1, layerIndex + params.top_shell_layers - 1);
+    int topCount = 0, topOnly = -1;
+    for (int j = layerIndex; j <= topEnd; ++j) {
+      if (!layers[j].topSurface.empty()) { ++topCount; topOnly = j; }
+    }
+    if (topCount == 1) {
+      topSolid = layers[topOnly].topSurface;
+    } else if (topCount > 1) {
+      Clipper clipper;
+      for (int j = layerIndex; j <= topEnd; ++j) {
+        if (!layers[j].topSurface.empty()) clipper.AddPaths(layers[j].topSurface, ptSubject, true);
+      }
+      clipper.Execute(ctUnion, topSolid, pftNonZero, pftNonZero);
+    }
     Paths bottomSolid;
-    for (int j=layerIndex; j<=std::min(layerCount-1, layerIndex + params.top_shell_layers - 1); ++j) topSolid = union_paths(topSolid, layers[j].topSurface);
-    for (int j=std::max(0, layerIndex - params.bottom_shell_layers + 1); j<=layerIndex; ++j) bottomSolid = union_paths(bottomSolid, layers[j].bottomSurface);
+    const int botStart = std::max(0, layerIndex - params.bottom_shell_layers + 1);
+    int botCount = 0, botOnly = -1;
+    for (int j = botStart; j <= layerIndex; ++j) {
+      if (!layers[j].bottomSurface.empty()) { ++botCount; botOnly = j; }
+    }
+    if (botCount == 1) {
+      bottomSolid = layers[botOnly].bottomSurface;
+    } else if (botCount > 1) {
+      Clipper clipper;
+      for (int j = botStart; j <= layerIndex; ++j) {
+        if (!layers[j].bottomSurface.empty()) clipper.AddPaths(layers[j].bottomSurface, ptSubject, true);
+      }
+      clipper.Execute(ctUnion, bottomSolid, pftNonZero, pftNonZero);
+    }
     if (params.gap_fill_target == "topbottom" && topSolid.empty() && bottomSolid.empty() && !gap.empty()) {
       gap.clear();
       fillCore = layer.fill;
@@ -231,7 +261,13 @@ EmitPrecompute precompute_layer_emit(const SliceContext& context, int layerIndex
     precompute.feeds = role_feeds(params, layerIndex==0 && raftLayers==0, layerIndex + raftLayers, raftLayers, precompute.supportFeed, precompute.supportFeed, -1.0);
     if (layer.contour.empty() || params.spiral_mode) return precompute;   // empty layer = support only, spiral = precompute unused
 
+#ifdef PROFILE_WAVE
+    double p2_t0 = emscripten_get_now();
+#endif
     const ShellRegions regions = shell_regions(context, layerIndex);
+#ifdef PROFILE_WAVE
+    double p2_t1 = emscripten_get_now();
+#endif
     const Paths& gap = regions.gap;
     const Paths& fillCore = regions.fillCore;
     const Paths& topSolid = regions.topSolid;
@@ -278,6 +314,9 @@ EmitPrecompute precompute_layer_emit(const SliceContext& context, int layerIndex
       restSolid = clip_paths(solid, topPart, ctDifference);
     }
     if (!restSolid.empty()) precompute.solidLines = infill_clipped(restSolid, solidAngle, solid_spacing);
+#ifdef PROFILE_WAVE
+    double p2_t2 = emscripten_get_now();
+#endif
     if (!precompute.solidLines.empty()) sort_monotonic(precompute.solidLines, solidAngle);
     if (!topPart.empty()) precompute.topLines = infill_clipped(topPart, solidAngle, solid_spacing);
     if (!precompute.topLines.empty()) sort_monotonic(precompute.topLines, solidAngle);
@@ -290,6 +329,9 @@ EmitPrecompute precompute_layer_emit(const SliceContext& context, int layerIndex
       precompute.bottomLines = infill_clipped(bottomExposed, solidAngle, solid_spacing);
       sort_monotonic(precompute.bottomLines, solidAngle);
     }
+#ifdef PROFILE_WAVE
+    double p2_t3 = emscripten_get_now();
+#endif
     if (sparse_spacing>0) {
       if (!context.combinedInfill.empty()) {
         const CombinedInfillLayer& combined = context.combinedInfill[layerIndex];
@@ -303,6 +345,13 @@ EmitPrecompute precompute_layer_emit(const SliceContext& context, int layerIndex
         precompute.sparseLines = build_sparse(sparse, params.sparse_infill_pattern, params.infill_angle, sparse_spacing, layerIndex, layerZ, lineWidth, params.infill_density);
       }
     }
+#ifdef PROFILE_WAVE
+    double p2_t4 = emscripten_get_now();
+    if (layerIndex >= 10 && layerIndex <= 15) {
+      fprintf(stderr, "[PROF P2 L%d] shell=%.1fms solid=%.1fms (lines=%zu) other_solid=%.1fms sparse=%.1fms (lines=%zu)\n",
+              layerIndex, p2_t1 - p2_t0, p2_t2 - p2_t1, precompute.solidLines.size(), p2_t3 - p2_t2, p2_t4 - p2_t3, precompute.sparseLines.size());
+    }
+#endif
     // Skirt/brim — stage 33: wiring up skirt_height and brim_object_gap
     if (layerIndex < std::max(1, params.skirt_height) && raftLayers==0) {
       int brimRings = (int)std::llround(params.brim_width / lineWidth);

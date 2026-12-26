@@ -35,7 +35,7 @@ export function hasReadBack(finalized) {
 export function readBack(finalized, params) {
   let kernelParams = params
   if (typeof params === 'string') kernelParams = JSON.parse(params)
-  const parsed = previewFromGcode(finalized.gcode, { center: bedCenter(kernelParams), filamentDiameter: kernelParams.filament_diameter, layerHeight: kernelParams.layer_height })
+  const parsed = previewFromGcode(finalized.gcode, { center: bedCenter(kernelParams), filamentDiameter: kernelParams.filament_diameter, layerHeight: kernelParams.layer_height, initialTool: kernelParams.single_tool })
   if (!parsed.layers.length) return finalized
   const { layers, path_segments, filament_mm, filament_mm_by_tool } = parsed.stats
   return { ...finalized, layers: parsed.layers, stats: { ...finalized.stats, layers, path_segments, filament_mm, filament_mm_by_tool } }

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { sameSettings, changedPlates } from '../core/slice_staleness.js'
 
 // A slice asked for while one is running cancels it and asks again until the kernel is free, so the LAST request
 //  wins. Both ways of asking — the host's sliceRequest prop and the auto re-slice — go through here.
@@ -41,10 +42,21 @@ export function useSliceRequest({ sliceRequest, objectCount, gcode, sl1, pending
 //  setSettings, which is exactly what wakes this debounce — without the guard the injection would trigger the slice
 //  that erases it.
 export function useAutoSlice({ autoSlice, settings, plateSettings, objectCount, gcode, sl1, pendingSliceRef, cancelSlice, onSlice, autoTimerRef }) {
+  const prevRef = useRef(null)
+  useEffect(() => () => clearTimeout(autoTimerRef.current), [])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!autoSlice || !sliceable(objectCount, gcode, sl1)) return
+    const prev = prevRef.current
+    prevRef.current = { settings, plateSettings, autoSlice, objectCount }
+    if (!autoSlice || !sliceable(objectCount, gcode, sl1)) {
+      clearTimeout(autoTimerRef.current)
+      return
+    }
+    if (prev
+      && prev.autoSlice === autoSlice
+      && prev.objectCount === objectCount
+      && sameSettings(prev.settings, settings)
+      && changedPlates(prev.plateSettings, plateSettings).length === 0) return
     clearTimeout(autoTimerRef.current)
     autoTimerRef.current = setTimeout(sliceWhenIdle({ pendingSliceRef, cancelSlice, onSlice, autoTimerRef }), AUTO_SLICE_DEBOUNCE_MS)
-    return () => clearTimeout(autoTimerRef.current)
   }, [settings, plateSettings, autoSlice, objectCount])   // eslint-disable-line react-hooks/exhaustive-deps
 }

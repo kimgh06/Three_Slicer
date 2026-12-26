@@ -1,15 +1,19 @@
 import React from 'react'
 import { rangeFill } from '../core/range_fill.js'
 
-// The move scrub, rendered inside the Preview card right under the layer slider: that one picks WHICH layers are
-// shown, this one how far into the top of them the print has got. Laid out the same way — a label line, then the
-// control — so the two read as one pair rather than as unrelated widgets.
-//
-// The count is of MOVES, extrusions and travels together in the order the printer performs them, and the
-// coordinates are where the nozzle ends up. `value === null` is "the whole layer", where it sits until dragged.
-// FFF only — see use_move_scrub.js for why resin has no counterpart.
-export default function MoveBar({ value, max, point, onScrub }) {
+// The move scrub + playback bar, rendered inside the Preview card right under the layer slider:
+// the layer slider picks WHICH layers are shown, MoveBar walks the nozzle through them — manually or via
+// Play/Pause (10s default at 1x, with quick speed presets and a free numeric speed multiplier input).
+export default function MoveBar({ value, max, point, onScrub, playback = null }) {
   const at = value ?? max
+  let playClass = 'ctl-btn play-btn'
+  let playLabel = '▶ Play'
+  let playTitle = 'Play preview (10s at 1×)'
+  if (playback?.playing) {
+    playClass = 'ctl-btn play-btn on'
+    playLabel = '⏸ Pause'
+    playTitle = 'Pause playback'
+  }
   return (
     <>
       <div className="move-head">
@@ -30,6 +34,32 @@ export default function MoveBar({ value, max, point, onScrub }) {
             onChange={e => onScrub(Number(e.target.value))} />
         </div>
       </div>
+      {playback && (
+        <div className="play-row" data-testid="preview-playback">
+          <button type="button" className={playClass} data-testid="preview-play-btn"
+            disabled={max <= 0} title={playTitle} onClick={playback.onTogglePlay}>
+            {playLabel}
+          </button>
+          <div className="play-presets" role="group" aria-label="Playback speed presets">
+            {playback.presets.map(preset => {
+              let chipClass = 'play-chip'
+              if (Math.abs(playback.speed - preset) < 1e-6) chipClass = 'play-chip on'
+              return (
+                <button key={preset} type="button" className={chipClass}
+                  onClick={() => playback.onSpeedSelect(preset)} title={`Set playback speed to ${preset}×`}>
+                  {preset}×
+                </button>
+              )
+            })}
+          </div>
+          <label className="play-speed-wrap" title="Custom playback speed multiplier (any positive number; 1× = 10s)">
+            <input type="text" inputMode="decimal" className="play-speed-input" data-testid="preview-speed-input"
+              value={playback.speedText} onChange={e => playback.onSpeedInput(e.target.value)}
+              onBlur={() => playback.onSpeedSelect(playback.speed)} aria-label="Playback speed multiplier" />
+            <span>×</span>
+          </label>
+        </div>
+      )}
     </>
   )
 }

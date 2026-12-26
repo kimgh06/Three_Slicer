@@ -1,22 +1,12 @@
-import { useEffect, useRef } from 'react'
-import { buildSlaGroup, disposeSceneGroup as disposeGroup } from './sla_preview_mesh.js'
-import * as THREE from 'three'
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
-import { isClick } from '../core/click.js'; import { seatShift } from '../core/model_soup.js'
-import { createSceneTools, applyNegativeLook } from './scene_tools.js'
+import { useEffect, useRef } from 'react'; import * as THREE from 'three'; import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'; import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
+import { buildSlaGroup, disposeSceneGroup as disposeGroup } from './sla_preview_mesh.js'; import { isClick } from '../core/click.js'; import { seatShift } from '../core/model_soup.js'; import { createSceneTools, applyNegativeLook } from './scene_tools.js'
 import { platePosition, plateIndexAtXZ, plateLayoutHetero, nextPlacement } from '../core/plate_layout.js'; import { uniformPlateDims } from '../core/plate_settings.js'; import { makeSlaRaster } from './sla_raster.js'
 import { buildMergedSTL, exportObjects } from '../core/model_geometry.js'; import { towerSelectionRule } from '../core/tower_layout.js'
 import { buildOverhangGeometry } from './overhang_view.js'; import { makeNozzleMarker } from './nozzle_marker.js'; import { makeCncStockOverlay } from './cnc_stock_overlay.js'; import { rebuildPlates, followPlateLayout, refitCameraToPlates, fitCameraDepth } from './plate_scene.js'; import { DEPTH_NEAR, DEPTH_FAR } from '../core/camera_depth.js'
 import { createScaleBox, clampMeshScale } from './scale_box.js'; import { fitGizmoToSelection } from './gizmo_fit.js'; import { createBodyDrag } from './body_drag.js'; import { gridRaycast } from './grid_raycast.js'; import { createFineTransform } from './fine_transform.js'
-import { createBoxSelect } from './box_select.js'
-import { createPaintInput } from './paint_input.js'
-import { createSectionPlane } from './section_plane.js'
-import { DEFAULT_BED, DEFAULT_FILAMENT_COLORS } from '../core/viewer_defaults.js'
-import { THEME } from '../core/theme.js'
-import { renderPlateThumbnail, plateFootprint } from './plate_snapshot.js'
-import { bakeModel, positionBounds } from '../core/bake_local.js'
-import { log } from '../core/log.js'
+import { createBoxSelect } from './box_select.js'; import { createPaintInput } from './paint_input.js'; import { createSectionPlane } from './section_plane.js'
+import { DEFAULT_BED, DEFAULT_FILAMENT_COLORS } from '../core/viewer_defaults.js'; import { FILAMENT_MATERIAL_PRESETS } from '../core/filament_materials.js'; import { THEME } from '../core/theme.js'
+import { renderPlateThumbnail, plateFootprint } from './plate_snapshot.js'; import { bakeModel, positionBounds } from '../core/bake_local.js'; import { log } from '../core/log.js'
 
 // Model loading (every format in SUPPORTED_EXT) moved to model_loaders.js (stage 26); the model->three local transform is core/bake_local.js.
 
@@ -28,7 +18,7 @@ export function useThreeScene(deps) {
   const {
     apiRef, objectsRef, keyRef, workerRef, selectedPlateRef, placeXRef, plateCountRef,
     plateTpRef, plateOffsetsRef,
-    canvasModeRef, paintModeRef, brushRadiusRef, paintToolRef, paintXformRef, extruderColorsRef,
+    canvasModeRef, paintModeRef, brushRadiusRef, paintToolRef, paintXformRef, extruderColorsRef, filamentMaterialsRef,
     setOk, setStatus, setGmode, setCtxMenu, setBrushRadius, setFillAngle,   // the last two are the Ctrl+wheel targets (paint_input.js)
     contextMenu,   // features.contextMenu — false leaves the right-click menu unregistered
   } = deps
@@ -46,6 +36,14 @@ export function useThreeScene(deps) {
   const platePos = (i) => plateHeteroRef.current?.layout.position(i) ?? platePosition(i, plateCountRef.current, plateBWRef.current, plateBDRef.current)
   const plateOfXZ = (wx, wz) => plateHeteroRef.current?.layout.indexAt(wx, wz) ?? plateIndexAtXZ(wx, wz, plateCountRef.current, plateBWRef.current, plateBDRef.current)
   const plateGrid = () => ({ plateCount: plateCountRef.current, bedWidth: plateBWRef.current, bedDepth: plateBDRef.current, plateDims: plateHeteroRef.current?.dims ?? null })
+  const presetForExtruder = (extruder) => filamentMaterialsRef?.current?.[(extruder || 1) - 1] ?? filamentMaterialsRef?.current?.[0] ?? FILAMENT_MATERIAL_PRESETS.pla
+  const applyFilamentAppearance = (material, colorHex, preset) => {
+    const p = preset ?? FILAMENT_MATERIAL_PRESETS.pla
+    if (colorHex) material.color.set(colorHex)
+    Object.assign(material, { roughness: p.roughness, metalness: p.metalness, clearcoat: p.clearcoat, clearcoatRoughness: p.clearcoatRoughness, sheen: p.sheen, opacity: p.opacity })
+    const nextTransparent = p.opacity < 0.999
+    if (material.transparent !== nextTransparent) { material.transparent = nextTransparent; material.needsUpdate = true }
+  }
   // Objects as model_geometry.js takes them: plain data with the world matrix already up to date. WHICH objects go
   //  in is the scene's own call (visibility, selection), so the filter stays here and the geometry work does not.
   const geometryInput = (keep) => objectsRef.current.filter(o => keep(o) && !o.negative).map(o => {
@@ -307,7 +305,7 @@ export function useThreeScene(deps) {
     //  A fill is one click (it selects by mesh topology, so repeating it per pointermove would redo the same flood
     //  over the same facets); the brush is the opposite — dragging is how it covers an area.
     const sectionPlane = createSectionPlane({ renderer, camera, objectsRef, workerRef, paintXformRef, invalidate })
-    const sceneTools = createSceneTools({ scene, camera, renderer, raycaster, pointer, toPointer, activeMeshes, objectsRef, extruderColorsRef, invalidate })
+    const sceneTools = createSceneTools({ scene, camera, renderer, raycaster, pointer, toPointer, activeMeshes, objectsRef, extruderColorsRef, restoreAppearance: (o) => applyFilamentAppearance(o.mesh.material, extruderColorsRef.current[(o.extruder || 1) - 1], presetForExtruder(o.extruder)), invalidate })
     const paintInput = createPaintInput({
       camera, raycaster, pointer, toPointer, activeMeshes, cursorParent: scene, invalidate, sectionPlane, deps,
     })
@@ -499,7 +497,9 @@ export function useThreeScene(deps) {
       geo.boundingBox = new THREE.Box3(new THREE.Vector3(...bounds.min), new THREE.Vector3(...bounds.max))
       if (opts?.sphere) geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(...opts.sphere.center), opts.sphere.radius)
       const col0 = extruderColorsRef.current[0] || DEFAULT_FILAMENT_COLORS[0]   // apply the T1 filament color
-      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(col0), roughness: 0.6, metalness: 0.05, side: THREE.DoubleSide, flatShading: true })); mesh.raycast = gridRaycast
+      const mat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(col0), side: THREE.DoubleSide, flatShading: true })
+      applyFilamentAppearance(mat, col0, presetForExtruder(1))
+      const mesh = new THREE.Mesh(geo, mat); mesh.raycast = gridRaycast
       // The first frame after a load is when the user sees the model: its GPU upload happens there, after the
       //  [vp-prof] load line, and on a large model it is a visible gap (measured: 50ms for 3.79M facets). One line per
       //  load, from whichever of its meshes draws first.
@@ -528,7 +528,7 @@ export function useThreeScene(deps) {
       if (opts?.id != null) objIdCounter = Math.max(objIdCounter, opts.id)   // never hand a restored id out again
       const extruder = opts?.extruder ?? 1
       const visible = opts?.visible !== false
-      if (extruder !== 1) { const c = extruderColorsRef.current[extruder - 1]; if (c) mesh.material.color.set(c) }
+      if (extruder !== 1 && !opts?.negative) applyFilamentAppearance(mesh.material, extruderColorsRef.current[extruder - 1], presetForExtruder(extruder))
       mesh.visible = visible
       objectsRef.current.push({ id, name, mesh, localPos, extruder, visible, keepHeight: !!opts?.keepHeight, negative: !!opts?.negative })   // MM: extruder 1 by default
       objectsGroup.visible = true
@@ -702,7 +702,7 @@ export function useThreeScene(deps) {
           if (!!o.negative !== !!s.negative) sceneTools.setNegative(o.id, !!s.negative); o.keepHeight = !!s.keepHeight; o.mesh.userData.keepHeight = !!s.keepHeight; o.mesh.position.copy(s.pos); o.mesh.rotation.copy(s.rot); o.mesh.scale.copy(s.scale)
           o.mesh.updateMatrixWorld(true)
           o.extruder = s.extruder; o.visible = s.visible; o.mesh.visible = s.visible
-          const col = extruderColorsRef.current[(s.extruder || 1) - 1]; if (col && !o.negative) o.mesh.material.color.set(col)
+          if (!o.negative) applyFilamentAppearance(o.mesh.material, extruderColorsRef.current[(s.extruder || 1) - 1], presetForExtruder(s.extruder))
         }
         // Merge order is the viewer's knowledge (buildMergedSTL sorts by extruder over THIS array), so the array is
         //  put back in the snapshot's order rather than in whatever order the re-creations happened to append in.
@@ -752,9 +752,9 @@ export function useThreeScene(deps) {
         geometryInput(o => o.visible !== false && (!selectedOnly || selection.has(o.mesh))), plateGrid()),
       /** Drop the pending 3mf painting after it has been handed to the kernel — the import is one-shot, and a
        *  second one would resurrect marks the user has since erased. */
-      setObjectExtruder: (id, e) => { const o = objectsRef.current.find(x => x.id === id); if (o) { o.extruder = e; const c = extruderColorsRef.current[e - 1]; if (c) o.mesh.material.color.set(c) } },
+      setObjectExtruder: (id, e) => { const o = objectsRef.current.find(x => x.id === id); if (o) { o.extruder = e; if (!o.negative) applyFilamentAppearance(o.mesh.material, extruderColorsRef.current[e - 1], presetForExtruder(e)); invalidate?.() } },
       setObjectVisible: (id, v) => { const o = objectsRef.current.find(x => x.id === id); if (o) { o.visible = v; o.mesh.visible = v } },   // stage 27: print toggle (eye icon)
-      recolorObjects: () => { for (const o of objectsRef.current) { if (o.negative) continue; const c = extruderColorsRef.current[(o.extruder || 1) - 1]; if (c) o.mesh.material.color.set(c) } },   // reflect filament color changes
+      recolorObjects: () => { for (const o of objectsRef.current) { if (o.negative) continue; applyFilamentAppearance(o.mesh.material, extruderColorsRef.current[(o.extruder || 1) - 1], presetForExtruder(o.extruder)) } invalidate?.() },   // reflect filament color & material changes
       selectedObjectId: () => selected ? (objectsRef.current.find(o => o.mesh === selected)?.id ?? null) : null,   // stage 27: viewport toolbar "delete selected"
       /** Every selected object's id, in scene order. The primary (`selectedObjectId`) is one OF these — callers
        *  that act on "the selection" want this one; callers that need a single subject want that one. */

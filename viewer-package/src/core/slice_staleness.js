@@ -4,16 +4,22 @@
 // way nothing notices: too eager and the preview disappears while the user is only resizing a panel, too lax and
 // the viewer keeps showing a result the settings no longer describe.
 
+// Settings that affect only on-screen colours, never the sliced geometry or G-code toolpaths.
+export const VISUAL_ONLY_SETTINGS = new Set(['filament_colour'])
+
 /**
  * Do two settings maps hold the same values? Compared by VALUE, not identity: a host that rebuilds its settings
  * object every render would otherwise invalidate the preview on every render.
  *
  * Arrays are compared by content for the same reason — `printable_area` is written as a fresh array whenever the
  * bed changes, so by identity alone an unchanged bed reads as a change.
+ *
+ * Keys in `VISUAL_ONLY_SETTINGS` are excluded so recolouring a filament never invalidates a cached slice.
  */
 export function sameSettings(a, b) {
   if (a === b) return true
-  const keysA = Object.keys(a ?? {}), keysB = Object.keys(b ?? {})
+  const keysA = Object.keys(a ?? {}).filter(key => !VISUAL_ONLY_SETTINGS.has(key))
+  const keysB = Object.keys(b ?? {}).filter(key => !VISUAL_ONLY_SETTINGS.has(key))
   if (keysA.length !== keysB.length) return false
   return keysA.every(key => {
     const left = a[key], right = b[key]

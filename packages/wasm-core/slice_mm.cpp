@@ -544,6 +544,7 @@ em::val slice_multimaterial(std::vector<Triangle>& triangles, const Params& para
     writer.internal_area.clear();
     if (params.reduce_infill_retraction && params.infill_density > 0 && !layerContour[i].empty())
       writer.internal_area = clip_paths(clip_paths(layerContour[i], topSurface[i], ctDifference), bottomSurface[i], ctDifference);
+    writer.reset_spatial_indices();
     // One region's geometry, kept split by FEATURE so a per-feature filament id has something to address. The wall
     //  loops stay a list of one Paths per loop level rather than being merged: emit_loops is called once per level
     //  and its seam handling is per call, so merging them would move seams even when no feature id is set.

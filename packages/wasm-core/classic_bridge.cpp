@@ -29,6 +29,10 @@
 
 #include <algorithm>
 #include <cmath>
+#ifdef PROFILE_WAVE
+#include <cstdio>
+#include <emscripten/emscripten.h>
+#endif
 
 using namespace Slic3r;
 
@@ -450,6 +454,10 @@ Result generate(const std::vector<IntegerPath>& contour, const Config& config)
     }
     ExPolygons slices = union_ex(slice_polygons);
     if (slices.empty()) return result;
+#ifdef PROFILE_WAVE
+    double cb_t0 = emscripten_get_now();
+    double cb_tOff = 0, cb_tNest = 0, cb_tTrav = 0, cb_tGap = 0, cb_tFill = 0;
+#endif
 
     const float layer_height = float(config.layer_height);
     Flows flows;
@@ -491,6 +499,9 @@ Result generate(const std::vector<IntegerPath>& contour, const Config& config)
 
     //BBS: reorder the surface to reduce the travel time
     std::vector<size_t> surface_order = chain_expolygons(slices);
+#ifdef PROFILE_WAVE
+    double cb_tChain = emscripten_get_now() - cb_t0;
+#endif
     for (size_t order_idx = 0; order_idx < surface_order.size(); order_idx++) {
         const ExPolygon &surface = slices[surface_order[order_idx]];
         // detect how many perimeters must be generated for this island
@@ -502,6 +513,9 @@ Result generate(const std::vector<IntegerPath>& contour, const Config& config)
 
         ExPolygons last        = union_ex(surface.simplify_p(surface_simplify_resolution));
         ExPolygons gaps;
+#ifdef PROFILE_WAVE
+        double cb_s0 = emscripten_get_now();
+#endif
         if (loop_number >= 0) {
             std::vector<PerimeterGeneratorLoops> contours(loop_number+1);    // depth => loops
             std::vector<PerimeterGeneratorLoops> holes(loop_number+1);       // depth => loops
@@ -622,6 +636,10 @@ Result generate(const std::vector<IntegerPath>& contour, const Config& config)
                     break;
                 }
             }
+#ifdef PROFILE_WAVE
+            double cb_s1 = emscripten_get_now();
+            cb_tOff += (cb_s1 - cb_s0);
+#endif
 
             // nest loops: holes first
             for (int depth = 0; depth <= loop_number; ++ depth) {
@@ -678,7 +696,15 @@ Result generate(const std::vector<IntegerPath>& contour, const Config& config)
                 }
             }
             // at this point, all loops should be in contours[0]
+#ifdef PROFILE_WAVE
+            double cb_s2 = emscripten_get_now();
+            cb_tNest += (cb_s2 - cb_s1);
+#endif
             ExtrusionEntityCollection entities = traverse_loops(flows, config, contours.front(), thin_walls, false);
+#ifdef PROFILE_WAVE
+            double cb_s3 = emscripten_get_now();
+            cb_tTrav += (cb_s3 - cb_s2);
+#endif
 
             // if brim will be printed, reverse the order of perimeters so that
             // we continue inwards after having finished the brim
@@ -693,6 +719,9 @@ Result generate(const std::vector<IntegerPath>& contour, const Config& config)
         }
 
         // fill gaps
+#ifdef PROFILE_WAVE
+        double cb_g0 = emscripten_get_now();
+#endif
         if (! gaps.empty()) { // collapse
             // ORCA: Use the smaller width as the lower bound to avoid overestimating safe overlap
             double min_gap_width = 0.2 * std::min(perimeter_width, ext_perimeter_width) * (1 - INSET_OVERLAP_TOLERANCE);
@@ -730,6 +759,10 @@ Result generate(const std::vector<IntegerPath>& contour, const Config& config)
         }
 
         // create one more offset to be used as boundary for fill
+#ifdef PROFILE_WAVE
+        double cb_g1 = emscripten_get_now();
+        cb_tGap += (cb_g1 - cb_g0);
+#endif
         // we offset by half the perimeter spacing (to get to the actual infill boundary)
         // and then we offset back and forth by half the infill spacing to only consider the
         // non-collapsing regions
@@ -766,7 +799,16 @@ Result generate(const std::vector<IntegerPath>& contour, const Config& config)
             for (const Polygon& hole : expolygon.holes)
                 result.fill.push_back(to_integer_path(hole.points));
         }
+#ifdef PROFILE_WAVE
+        cb_tFill += (emscripten_get_now() - cb_g1);
+#endif
     } // for each island
+#ifdef PROFILE_WAVE
+    if (config.layer_id >= 10 && config.layer_id <= 15) {
+        fprintf(stderr, "  [PROF CB L%d] islands=%zu chain=%.1fms off=%.1fms nest=%.1fms trav=%.1fms gap=%.1fms fill=%.1fms\n",
+                config.layer_id, slices.size(), cb_tChain, cb_tOff, cb_tNest, cb_tTrav, cb_tGap, cb_tFill);
+    }
+#endif
     return result;
 }
 

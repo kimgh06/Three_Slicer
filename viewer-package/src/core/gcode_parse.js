@@ -118,8 +118,8 @@ const PE_ROLE = {
 //  same file opened again looked different (measured on a benchy: 240 vs 241 layers, 5255.5 vs 5279.3 mm).
 //  The G-code is in printer coordinates; a slice's layers are plate-local, so the bed centre comes back off.
 //  Returns parseGcode's shape: the layers and the figures counted from the same text (layers, segments, filament).
-export function previewFromGcode(gcode, { center = { x: 0, y: 0 }, filamentDiameter, layerHeight } = {}) {
-  const parsed = parseGcode(gcode, { filamentDiameter, defaultLayerHeight: layerHeight })
+export function previewFromGcode(gcode, { center = { x: 0, y: 0 }, filamentDiameter, layerHeight, initialTool = 0 } = {}) {
+  const parsed = parseGcode(gcode, { filamentDiameter, defaultLayerHeight: layerHeight, initialTool })
   for (const layer of parsed.layers) {
     const paths = layer.paths
     for (let k = 0; k + STRIDE <= paths.length; k += STRIDE) {
@@ -166,14 +166,16 @@ export function parseGcode(text, opts = {}) {
   const defH = opts.defaultLayerHeight > 0 ? opts.defaultLayerHeight : DEFAULT_LAYER_HEIGHT
 
   let x = 0, y = 0, z = 0, e = 0, absXYZ = true, absE = true   // RepRap defaults: G90 + M82
-  let tool = 0, role = ROLE.WALL, width = 0                            // width 0 -> derive from E per segment
+  let tool = 0
+  if (Number.isInteger(opts.initialTool) && opts.initialTool > 0 && opts.initialTool <= MAX_TOOL) tool = opts.initialTool
+  let role = ROLE.WALL, width = 0                            // width 0 -> derive from E per segment
   let cur = null                                               // open layer {z, p, w, segments}: see appendSegment
   const layers = []
   let markerMode = false                                       // a layer-change comment was seen -> trust markers only
   let pendingLayer = true                                      // next extrusion (or ;Z:) opens a layer
   let pendingZ = NaN
   let nSeg = 0, nTravel = 0, filament = 0
-  const tools = new Set([0])
+  const tools = new Set([tool])
   const filamentByTool = []                                    // mm of filament per tool index, the kernel's filament_mm_by_tool
   let filamentColours = [], extruderColours = []
 

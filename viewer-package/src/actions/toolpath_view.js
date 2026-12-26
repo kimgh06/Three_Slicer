@@ -9,6 +9,8 @@ import { ROLE } from '../core/toolpath_encoding.js'
 import { resultToolColors } from '../core/gcode_parse.js'
 import { projectedPixels } from '../core/toolpath_lod.js'
 import { IMPOSTOR_MAX_PX } from '../core/octahedral.js'
+import { filamentMaterialsFromSettings } from '../core/filament_materials.js'
+import { MAX_PAINT_EXTRUDERS } from '../core/viewer_defaults.js'
 import { createToolpathImpostor } from '../scene/impostor_toolpath.js'
 
 // Toolpath build (stage 24: upstream libvgcode GPU instancing / all plates rendered at once).
@@ -91,10 +93,9 @@ export function makeToolpathView(deps) {
     toolpathGroup.add(group)
     ctl.setTravelVisible(showTravelRef.current)
     ctl.setLayerRange(0, Math.max(0, layers.length - 1))            // unfocused default: full range
-    const cc = computeSegmentColors(seg, viewTypeRef.current, plateCtx(idx, viewCtx()))   // apply the current view type colors
-    ctl.setColors(cc.segColor)
     // layers = source reference (used to detect a re-slice); colorRange = the legend for the colours just applied
-    const entry = { group, ctl, seg, layers, impostor, colorRange: legendOf(cc) }
+    const entry = { group, ctl, seg, layers, impostor, colorRange: null }
+    applyPlateColors(idx, entry, viewCtx())
     plateTpRef.current[idx] = entry
     return entry
   }
@@ -174,14 +175,28 @@ export function makeToolpathView(deps) {
     return resultToolColors(plateResultsRef.current[idx]?.stats, extruderColorsRef?.current)
   }
   function plateCtx(idx, ctx) { return { ...ctx, toolColors: plateToolColors(idx) } }
+  function applyPlateColors(idx, entry, ctx) {
+    if (viewTypeRef.current === 'filament' && typeof entry.ctl.setToolPalette === 'function') {
+      const palette = plateToolColors(idx)
+      const mats = filamentMaterialsFromSettings(settings, Math.max(palette.length, MAX_PAINT_EXTRUDERS))
+      const gpuHandled = entry.ctl.setToolPalette(palette, mats, true)
+      if (gpuHandled) {
+        entry.colorRange = { min: 0, max: 0, label: 'Filament', unit: '', cont: false }
+        entry.impostor?.invalidate()
+        return
+      }
+    }
+    entry.ctl.setToolPalette?.(null, null, false)
+    const cc = computeSegmentColors(entry.seg, viewTypeRef.current, plateCtx(idx, ctx))
+    entry.ctl.setColors(cc.segColor)
+    entry.impostor?.invalidate()
+    entry.colorRange = legendOf(cc)
+  }
   // Recomputes the color texture for the current view type — applied to every plate; legend/range follow the focused plate.
   function applyViewColors() {
     const ctx = viewCtx()
     for (const [idx, e] of Object.entries(plateTpRef.current)) {
-      const cc = computeSegmentColors(e.seg, viewTypeRef.current, plateCtx(Number(idx), ctx))
-      e.ctl.setColors(cc.segColor)
-      e.impostor?.invalidate()
-      e.colorRange = legendOf(cc)
+      applyPlateColors(Number(idx), e, ctx)
       if (e.ctl === toolpathRef.current) setColorRange(e.colorRange)
     }
   }

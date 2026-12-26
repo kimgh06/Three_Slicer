@@ -219,6 +219,15 @@ struct Params {
   //  is tool 3. Its per-extruder values replace the scalars and the custom G-code starts on it. 0, the default,
   //  is the first filament, which is what the single-material path always printed with.
   int    single_tool=0;
+  struct LayerToolChange { double z; int tool; };
+  std::vector<LayerToolChange> layer_tool_changes;
+  int layer_tool_at(double z) const {
+    int tool = single_tool;
+    for (const LayerToolChange& change : layer_tool_changes) {
+      if (change.z <= z + 1e-3) tool = change.tool;
+    }
+    return tool;
+  }
   // Per-feature filament, upstream's *_filament_id family (PrintConfig.cpp). 1-based filament index, 0 = "Default"
   //  meaning the tool the region already prints with. Only the features slice_multimaterial actually emits are
   //  honoured: it prints walls and sparse infill and has no shell detection, so the top/bottom/solid ids are parsed

@@ -15,7 +15,7 @@ import { MAX_PAINT_EXTRUDERS } from '../core/viewer_defaults.js'
 //  upstream's authored labels. Verified to produce the identical 83-key list the full tree did.
 const FILAMENT_PAGE_KEYS = ['TabFilament::build', 'TabFilament::add_filament_overrides_page']
   .flatMap(builder => uiTreeKeys[builder] ?? [])
-  .filter(key => !key.startsWith('<'))          // '<separator>'-style layout entries carry no value
+  .filter(key => !key.startsWith('<') && key !== 'filament_colour')   // filament_colour is owned by actions/filament_colors.js
 
 // Custom materials: a derived preset is a full copy of the values, not a diff against its parent. The system
 //  presets are frozen vendor data, so there is nothing for a diff to track — and a copy survives them changing.

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.1 — 2026-12-26
+
+### Added
+
+- **Filament Color & Material Rendering (Prepare + Preview) & GPU Palette Optimization**:
+  - Instant filament color updates across Prepare bodies, held/stored Material Paint overlays (`recolorPaintOverlays`), and Preview toolpaths without invalidating slices or triggering auto re-slice (`VISUAL_ONLY_SETTINGS`), plus reverse sync from `<SettingsPanel/>` (`use_filament_sync.js`).
+  - Single-owner filament material presets (`core/filament_materials.js`: PLA, Matte, Silk, PETG, Translucent, Carbon Fiber, Metallic) rendered via `MeshPhysicalMaterial` in Prepare and linear-space PBR-inspired shader lighting in Preview (`SEG_FS`), matching color spaces across both screens.
+  - O(1) GPU tool palette uniforms (`uToolColors[16]`, `uToolMat[16]`, per-instance `iTool` across main & LOD geometries, `setToolPalette`) eliminating `iColor` buffer re-uploads in Filament view (with automatic fallback above 16 tools).
+- **HueForge Height-Based Multi-Color (`custom_gcode_per_layer.xml`)**:
+  - Parses and round-trips `Metadata/custom_gcode_per_layer.xml` `tool_change` entries into `layer_tool_changes` for the kernel (`params.cpp`, `emit_layer.cpp`), rendering 7-color HueForge prints accurately in Preview and per-tool filament stats.
+- **Preview Playback**:
+  - Added Play/Pause transport in `MoveBar` (`preview_playback.js`, `use_move_scrub.js`) with a 10-second default duration at `1×`, quick speed presets (`0.5×`..`10×`), and a free numeric input accepting any positive speed multiplier, driven imperatively at 60fps.
+- **Compact & Collapsible Preview Stats Card**:
+  - Reduced `.stats-card` footprint, added a 2-column grid for 4+ filament summaries, and added a collapse/expand (`−` / `+`) toggle.
+
+### Changed & Fixed
+
+- **High-Poly Relief Slicing Performance**:
+  - Added `PolySpatialIndex` in `gcode_writer.h` for `island`, `internal_area`, and `overhang_crossings` / `outside_overhang_area`, and merged sequential `union_paths` loops in `pass2.cpp` `shell_regions` into single-pass Clipper unions (`JapaneseWave.3mf` 3.29M tris: Node PASS 1 72.7s → 10.8s, EMIT >120s → 7.5s; browser `mt` slice 6.5s).
+  - Fixed PASS 1 watchdog in `use_slicer.js` so SAB progress kicks the timer instead of terminating healthy long-running PASS 1 slices at 60s.
+- **Single-Tool & Palette Consistency**:
+  - Preserved `single_tool` in `readBack()` / `previewFromGcode()` so non-T1 single-filament plates render in their assigned filament color and auto-open Preview in `Filament` view.
+  - Unified fallback palettes (`TOOL_COLOR` derived from `DEFAULT_FILAMENT_COLORS`), preserved `filament_colour` when changing presets in `FilamentCard`, and restored full material appearance when disabling negative parts.
+- **Gap Fill Kernel Fix (#88)**:
+  - Honoured `gap_infill_speed=0`, `gap_fill_target`, and `filter_out_gap_fill` in Arachne/pass2.
+
 ## 0.5.0 — 2026-12-15
 
 ### Added
