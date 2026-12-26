@@ -496,7 +496,7 @@ export default function Viewport({
     clearToolpaths, showPlateResult, refreshSlicedCount, setCanvasMode })
 
   const cncSim = useCncViewport({ ...wiring, three, tech, canvasMode, objects, selectedPlate, layerCount, setShowTravel, gcodeResult, onExportGcode: exportPlainGcode })
-  const moveScrub = useMoveScrub({ layerLo, layerHi, layerCount, canvasMode, activeTool: cncSim.activeTool,
+  const moveScrub = useMoveScrub({ layerLo, layerHi, layerCount, singleLayer, setLayerLo, setLayerHi, canvasMode, activeTool: cncSim.activeTool,
     apiRef, toolpathRef, plateOffset: plateOffsetsRef.current[selectedPlate], onEventRef })
 
   // ---- Injection: the `gcode` and `sl1` props, rendered on the selected plate without running the kernel ----

@@ -390,7 +390,18 @@
 .grad-minmax { display: flex; justify-content: space-between; font-size: 10px; color: var(--_dark-text-muted); margin-top: 2px; }
 .role-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 11px; color: var(--_dark-text-muted); }
 .role-item { display: inline-flex; align-items: center; gap: 4px; }
-.role-item i { width: 10px; height: 6px; border-radius: 2px; display: inline-block; }
+.role-item i { width: 10px; height: 6px; border-radius: 2px; display: inline-block; border: 1px solid var(--_light-border); }
+.play-row { display: flex; align-items: center; gap: 4px; margin-top: 2px; flex-wrap: wrap; }
+.play-btn { flex: 0 0 auto; padding: 2px 8px; }
+.sidebar .play-btn.on, .play-btn.on { background: var(--_accent); border-color: var(--_accent); color: var(--_on-accent); font-weight: 600; }
+.play-presets { display: inline-flex; align-items: center; gap: 2px; flex: 1 1 auto; }
+.play-chip { padding: 2px 5px; font-size: 10.5px; border-radius: 4px; border: 1px solid var(--_light-border);
+  background: var(--_light-surface); color: var(--_light-text-muted); cursor: pointer; }
+.play-chip:hover { background: var(--_light-control-hover); color: var(--_light-text); }
+.play-chip.on { background: var(--_accent); border-color: var(--_accent); color: var(--_on-accent); font-weight: 600; }
+.play-speed-wrap { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--_light-text-muted); }
+.play-speed-input { width: 42px; padding: 2px 4px; text-align: right; font-size: 11px; border-radius: 4px;
+  border: 1px solid var(--_light-border); background: var(--_light-surface); color: var(--_light-text); }
 .role-item b { color: var(--_dark-text); }
 
 /* Stage 26: empty scene hint + drag-and-drop overlay */

@@ -47,7 +47,7 @@ export default function PreviewControls({
       {/* Directly under the layer slider, because it is the second axis of the same question: that one picks
           which layers, this one how far into the top of them. null when the result has no move order (resin). */}
       {moveScrub && (
-        <MoveBar value={moveScrub.at} max={moveScrub.max} point={moveScrub.point} onScrub={moveScrub.onScrub} />
+        <MoveBar value={moveScrub.at} max={moveScrub.max} point={moveScrub.point} onScrub={moveScrub.onScrub} playback={moveScrub.playback} />
       )}
       <div className="layer-ctl">
         <button className={singleClass} onClick={onToggleSingle} data-testid="single-layer-btn" title="Show only the selected layer (L)">Single layer</button>
