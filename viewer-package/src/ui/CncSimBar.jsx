@@ -6,6 +6,7 @@ const RESOLUTION_OPTIONS = [
   { value: 100, label: '100 (Low)' },
   { value: 140, label: '140 (Med)' },
   { value: 200, label: '200 (High)' },
+  { value: 512, label: '512 (Ultra / GPU)' },
 ]
 
 // CNC stock simulation transport bar: jump/step/play-pause, progress scrubber, playback speed, and grid resolution.
@@ -14,6 +15,7 @@ export default function CncSimBar({
   playing = false,
   speed = 1,
   resolution = 140,
+  gpuSimEngine = null,
   onSeek,
   onTogglePlay,
   onStep,
@@ -71,6 +73,27 @@ export default function CncSimBar({
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
         </select>
+
+        {gpuSimEngine === 'gpu' && (
+          <span
+            className="cnc-sim-gpu-badge"
+            data-testid="cnc-sim-gpu"
+            title="WebGPU-accelerated stock simulation"
+            style={{
+              fontSize: '10px',
+              fontWeight: 600,
+              padding: '2px 5px',
+              borderRadius: '4px',
+              background: 'rgba(46, 204, 113, 0.16)',
+              color: '#2ecc71',
+              border: '1px solid rgba(46, 204, 113, 0.35)',
+              lineHeight: 1.2,
+              letterSpacing: '0.04em',
+            }}
+          >
+            GPU
+          </span>
+        )}
       </div>
     </div>
   )

@@ -4,7 +4,9 @@ import { bakeLocal, positionBounds } from '../core/bake_local.js'
 import { convexHull } from '../core/convex_hull.js'
 import { measureBetween } from '../core/measure.js'
 import { boxSoup, halfSpaceBox, localFromModel, modelSoup, placeOnSurface, seatShift } from '../core/model_soup.js'
-import { bestOrientation } from '../core/orient.js'
+import { bestOrientationGpu, makeOrientGpu } from '../core/orient_gpu.js'
+import { makeCollisionGpu, testTrianglesAgainstBoxes } from '../core/collision_gpu.js'
+import { acquireGpuDevice } from '../scene/gpu_device.js'
 import { request } from '../core/worker_reply.js'
 import { builtInFont, fontFromFile, textSoup } from '../scene/text_mesh.js'
 import { fallbackFor, textRuns } from '../core/text_runs.js'
@@ -114,21 +116,113 @@ export function makeObjectTools(deps) {
     else setSliceNotice(`Arranged ${placed.length} object(s)`)
   }
 
-  function orient() {
+  let orientGpuPromise = null
+  let collisionGpuPromise = null
+  const getOrientGpu = () => {
+    if (!orientGpuPromise) {
+      orientGpuPromise = acquireGpuDevice().then(async (device) => {
+        if (!device) return null
+        return makeOrientGpu(device)
+      }).catch(() => null)
+    }
+    return orientGpuPromise
+  }
+  const getCollisionGpu = () => {
+    if (!collisionGpuPromise) {
+      collisionGpuPromise = acquireGpuDevice().then(async (device) => {
+        if (!device) return null
+        return makeCollisionGpu(device)
+      }).catch(() => null)
+    }
+    return collisionGpuPromise
+  }
+
+  async function orient() {
     const ids = apiRef.current?.selectedObjectIds() ?? []
     if (!ids.length) { setError('Select an object to orient first'); return }
+    const orientGpu = await getOrientGpu()
     const turns = []
+    let usedGpu = false
+    let totalGpuMs = 0
     for (const id of ids) {
-      const direction = bestOrientation(soupOf(objectsRef.current.find(object => object.id === id)), overhangAngle)
-      if (direction) turns.push({ id, direction })
+      const target = objectsRef.current.find(object => object.id === id)
+      if (!target) continue
+      const res = await bestOrientationGpu(soupOf(target), { orientGpu, overhangAngle })
+      if (res.engine === 'gpu') {
+        usedGpu = true
+        totalGpuMs += res.gpuMs ?? 0
+      }
+      if (res.direction) turns.push({ id, direction: res.direction })
     }
-    if (!turns.length) { clearError(); setSliceNotice('Already in the best orientation found'); return }
+    let gpuSuffix = ''
+    if (usedGpu) gpuSuffix = ` on GPU (${Math.round(totalGpuMs)} ms)`
+    if (!turns.length) { clearError(); setSliceNotice(`Already in the best orientation found${gpuSuffix}`); return }
     releaseSelection()
     recordHistory()
     for (const { id, direction } of turns) tools()?.faceBed(id, direction)
     refresh()
     clearError()
-    setSliceNotice(`Oriented ${turns.length} object(s)`)
+    setSliceNotice(`Oriented ${turns.length} object(s)${gpuSuffix}`)
+  }
+
+  async function checkCollisions() {
+    releaseSelection()
+    const items = onThePlate().filter(object => !object.negative)
+    if (items.length < 2) {
+      clearError()
+      setSliceNotice('Need at least 2 objects on this plate to check collisions')
+      return
+    }
+    const entries = items.map((object) => {
+      const soup = soupOf(object)
+      const { min, max } = positionBounds(soup)
+      return { object, soup, box: { min, max } }
+    })
+    const collisionGpu = await getCollisionGpu()
+    const pairKeys = new Set()
+    const pairs = []
+    let usedGpu = false
+    let totalGpuMs = 0
+    for (let i = 0; i < entries.length; i++) {
+      const otherBoxes = []
+      const otherIndices = []
+      for (let j = 0; j < entries.length; j++) {
+        if (i === j) continue
+        otherBoxes.push(entries[j].box)
+        otherIndices.push(j)
+      }
+      const res = await testTrianglesAgainstBoxes({
+        positions: entries[i].soup,
+        boxes: otherBoxes,
+        collisionGpu,
+      })
+      if (res.stats.engine === 'gpu') {
+        usedGpu = true
+        totalGpuMs += res.stats.gpuMs ?? 0
+      }
+      for (const hitIdx of res.hitBoxes) {
+        const j = otherIndices[hitIdx]
+        let a = i
+        let b = j
+        if (a > b) { a = j; b = i }
+        const key = `${a}:${b}`
+        if (!pairKeys.has(key)) {
+          pairKeys.add(key)
+          pairs.push([entries[a].object.name || `Object ${a + 1}`, entries[b].object.name || `Object ${b + 1}`])
+        }
+      }
+    }
+    let engineLabel = 'CPU'
+    if (usedGpu) engineLabel = `GPU, ${Math.round(totalGpuMs)} ms`
+    if (pairs.length === 0) {
+      clearError()
+      setSliceNotice(`No Tri–AABB overlap candidates among ${items.length} objects (${engineLabel})`)
+      return
+    }
+    const first = `${pairs[0][0]} ↔ ${pairs[0][1]}`
+    let extra = ''
+    if (pairs.length > 1) extra = ` (+${pairs.length - 1} more)`
+    setError(`Overlap candidate (Tri–AABB): ${first}${extra} (${engineLabel})`)
   }
 
   // A new object from model-frame triangles, where those triangles already are.
@@ -404,7 +498,7 @@ export function makeObjectTools(deps) {
   }
 
   return {
-    closeTool, openMeasure, arrange, orient, openText, setTextOption, loadFont, placeTextOnBed, openBoolean, swapBoolean, runBoolean,
+    closeTool, openMeasure, arrange, orient, checkCollisions, openText, setTextOption, loadFont, placeTextOnBed, openBoolean, swapBoolean, runBoolean,
     openCut, setCutOption, runCut, openNegative, setNegativeOption, addNegative, toggleNegative, setNegativeHeight, prepareGeometry,
     openSeam, openLayers, setLayerBands,
   }

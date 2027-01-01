@@ -11,7 +11,7 @@ import { DEFAULT_BED, MAX_PAINT_EXTRUDERS } from '../core/viewer_defaults.js'
 import { towerFootprint, AUTO_GAP, AUTO_EDGE_MARGIN_MM } from '../core/tower_layout.js'
 import { makeTerminationObservable, request } from '../core/worker_reply.js'
 import { isTypedRefusal } from '../core/slice_errors.js'
-import { gpuAccelerationMode, resolveGpuAcceleration } from '../core/gpu_acceleration.js'
+import { gpuAccelerationMode, gpuOffsetEnabled, resolveGpuAcceleration } from '../core/gpu_acceleration.js'
 import { frameCoalesce } from '../core/frame_coalesce.js'
 import { poolPaintAction, paintedExtruderCount, paintBeyondFilaments } from '../core/paint_store.js'
 
@@ -49,6 +49,7 @@ export function useSlicer(deps) {
   const [kernelLoad, setKernelLoad] = useState(null)
   const kernelKindRef = useRef(null)    // 'mt' | 'st' | null — what the selector worker's 'warm' reply said
   const gpuSliceRef = useRef(false)     // the slice being posted to the selector worker asks for the GPU contour union
+  const gpuOffsetRef = useRef(false)    // opt-in JFA+1 offset/Voronoi GPU pass on the selector worker
   const threadLimitRef = useRef(0)      // the most threads the selector worker's next slice may run (0: no limit), runSlice's `threads`
   const deferPreviewRef = useRef(false)  // the selector worker's next slice leaves its read-back out, runSlice's `deferPreview`
   const cachedGpuSliceRef = useRef(false)   // ...and whether the slice the worker's stage cache came from did
@@ -311,7 +312,8 @@ export function useSlicer(deps) {
       kick()
       const message = { stl: buf, params: paramsStr, stall }
       if (cmd) message.cmd = cmd
-      if (!cmd && gpuSliceRef.current) message.gpu = true
+      if ((!cmd || cmd === 'cnc') && gpuSliceRef.current) message.gpu = true
+      if (!cmd && gpuSliceRef.current && gpuOffsetRef.current) message.gpuOffset = true
       // The worker shows the slice as its exported G-code itself (core/exported_preview.js): the read-back used to be
       //  the main thread's, which was busy for the whole of a slice-all.
       if (!cmd) message.exportedPreview = true
@@ -323,18 +325,26 @@ export function useSlicer(deps) {
   }
   function recreateWorker() { try { workerRef.current?.terminate() } catch {} ; workerRef.current = null; getWorker() }
   // The selector worker, seen through the same interface a pool context has — so the ladder below runs on either.
-  const selectorCtx = { sliceOne, recreate: recreateWorker, readBack: (result, params) => readBackOn(workerRef.current, result, params) }
+  const selectorCtx = { sliceOne, recreate: recreateWorker, readBack: (result, params, opts) => readBackOn(workerRef.current, result, params, opts) }
   // The read-back a `deferPreview` slice left out (core/exported_preview.js), made by a worker once the run's last
   //  plate is cut: the finalized G-code goes back in and the preview layers and figures come out. A worker that
   //  cannot answer leaves the result with the kernel's own layers.
-  async function readBackOn(worker, result, params) {
+  async function readBackOn(worker, result, params, opts = null) {
     if (!result?.previewPending) return result
     const { previewPending, ...kept } = result
-    const answer = await request(worker, { cmd: 'readback', gcode: result.gcode, stats: result.stats, params }, { types: ['readback'] })
+    const payload = { cmd: 'readback', gcode: result.gcode, stats: result.stats, params }
+    if (opts?.packToolpath) {
+      payload.packToolpath = true
+      payload.lineWidth = opts.lineWidth
+      payload.cnc = !!opts.cnc
+    }
+    const answer = await request(worker, payload, { types: ['readback'] })
     if (!answer?.layers?.length) return kept
-    return { ...kept, layers: answer.layers, stats: answer.stats }
+    const next = { ...kept, layers: answer.layers, stats: answer.stats }
+    if (answer.toolpathPayload) next.toolpathPayload = answer.toolpathPayload
+    return next
   }
-  const readBack = (result, params, ctx = null) => (ctx ?? selectorCtx).readBack(result, params)
+  const readBack = (result, params, ctx = null, opts = null) => (ctx ?? selectorCtx).readBack(result, params, opts)
 
   // ---- Plate-parallel slicing: a worker of its own for one plate at a time (core/slice_pool.js sizes the pool) ----
   // The selector worker's state is spread over the hook (the brush, the SAB bands, the incremental cache) because it
@@ -426,7 +436,8 @@ export function useSlicer(deps) {
       if (cmd) message.cmd = cmd
       // The same rule as the selector worker's slice (resolveGpuAcceleration), decided per plate in runSlice. Every
       //  worker of a tab shares the browser's one adapter, so this spreads the run over that GPU, not over more GPUs.
-      if (!cmd && ctx.gpuSlice) message.gpu = true
+      if ((!cmd || cmd === 'cnc') && ctx.gpuSlice) message.gpu = true
+      if (!cmd && ctx.gpuSlice && ctx.gpuOffset) message.gpuOffset = true
       if (!cmd) message.exportedPreview = true   // as the selector worker's slice does
       if (!cmd && ctx.deferPreview) message.deferPreview = true
       if (ctx.threads > 0) message.threads = ctx.threads
@@ -448,7 +459,7 @@ export function useSlicer(deps) {
       }
     })
     ctx.recreate = () => { try { wk?.terminate() } catch {} ; wk = null; sab = null; loaded = false; spawn() }
-    ctx.readBack = (result, params) => readBackOn(wk, result, params)
+    ctx.readBack = (result, params, opts) => readBackOn(wk, result, params, opts)
     ctx.cancel = () => { if (sab?.cancel) { try { Atomics.store(sab.cancel, 0, 1) } catch { sab.cancel[0] = 1 } } }
     ctx.terminate = () => { settle()?.reject(new Error('canceled')); try { wk?.terminate() } catch {} ; wk = null; sab = null; poolRef.current.delete(ctx) }
     poolRef.current.add(ctx)
@@ -651,6 +662,12 @@ export function useSlicer(deps) {
         throw new Error('No enabled CNC operations — add or enable an operation in the Operations card')
       }
       const cncRequest = { machine, setup, tools, ops }
+      const gpuMode = gpuAccelerationMode(eff)
+      if (ctx) {
+        ctx.gpuSlice = resolveGpuAcceleration({ mode: gpuMode, kernelKind: ctx.kernel ?? kernelKindRef.current }).engine === 'gpu'
+      } else {
+        gpuSliceRef.current = resolveGpuAcceleration({ mode: gpuMode, kernelKind: kernelKindRef.current }).engine === 'gpu'
+      }
       if (!ctx && typeof window !== 'undefined') window.__vpParams = cncRequest
       const r = await (ctx ?? selectorCtx).sliceOne(merged.buf, JSON.stringify(cncRequest), 'cnc')
       return { r: { ...r, cnc: true, cncRequest }, params: cncRequest }
@@ -688,17 +705,21 @@ export function useSlicer(deps) {
         if (out?.r) out.r.towerParams = { prime_tower_x: params.prime_tower_x, prime_tower_y: params.prime_tower_y }
         return { ...out, params }
       }
-      const gpuMode = gpuAccelerationMode(effectiveSettings(settings, plateSettings, merged.plate))
+      const effSettings = effectiveSettings(settings, plateSettings, merged.plate)
+      const gpuMode = gpuAccelerationMode(effSettings)
+      const gpuOffsetOn = gpuOffsetEnabled(effSettings)
       if (ctx) {
         // A pool worker is thrown away after the run, so a stage cache in it is heap for nothing — and the digest
         //  bookkeeping belongs to the selector worker, which is the only one that ever slices the same plate twice.
         params.keep_stages = false; params.reuse_stages = 0
         // ctx.kernel is known once the worker has warmed; before that it is the selector worker's, from the same factory
         ctx.gpuSlice = resolveGpuAcceleration({ mode: gpuMode, kernelKind: ctx.kernel ?? kernelKindRef.current }).engine === 'gpu'
+        ctx.gpuOffset = gpuOffsetOn
         return withTower(await sliceLadder(merged.buf, params, ctx, () => ctx.syncPaint(merged.buf, storedPaint)))
       }
       treeSupportRef.current = params.support_style === 'tree'
       gpuSliceRef.current = resolveGpuAcceleration({ mode: gpuMode, kernelKind: kernelKindRef.current }).engine === 'gpu'
+      gpuOffsetRef.current = gpuOffsetOn
       applyIncremental(params, dig)
       // The stage cache holds the contours of the slice that filled it. A slice that asks for the other engine must
       //  compute its own, or switching the GPU on would change nothing until the model moved.

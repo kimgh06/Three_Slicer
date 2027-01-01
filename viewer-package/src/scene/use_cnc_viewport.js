@@ -10,11 +10,15 @@ import {
   computeComparisonColors,
   computeSimStats,
 } from '../core/cnc_stock_sim.js'
+import { makeCncStockSimGpu } from '../core/cnc_stock_sim_gpu.js'
 import { extractPlateSetupTriangles, makeCncStockSimMesh } from './cnc_stock_sim_mesh.js'
+import { acquireGpuDevice } from './gpu_device.js'
 import { defaultCncSetup, defaultCncTool } from '../settings/cnc_settings.js'
 
 const CNC_PREVIEW_MODEL_OPACITY = 0.52
 const BASE_SIM_DURATION_S = 14
+const GPU_BATCH_THRESHOLD = 32
+const GPU_HIGH_RES_THRESHOLD = 256
 
 /**
  * Coordinates CNC viewport modes (Prepare, Preview/Toolpath, Simulate):
@@ -42,24 +46,58 @@ export function useCncViewport({
     fixture: true,
   })
   const [simStats, setSimStats] = useState(null)
+  const [gpuSimEngine, setGpuSimEngine] = useState(null)
 
   const progressRef = useRef(1)
   const speedRef = useRef(1)
   speedRef.current = speed
+  const visRef = useRef(vis)
+  visRef.current = vis
+  const mountedRef = useRef(true)
+  const simGenRef = useRef(0)
+  const gpuRunnerRef = useRef(null)
+  const gpuInitPromiseRef = useRef(null)
+  const gpuUnavailableRef = useRef(false)
   const simMeshRef = useRef(null)
   const simStateRef = useRef({
+    active: false,
     layers: null,
     plate: -1,
     res: 140,
+    stockBox: null,
     hf: null,
     extracted: null,
     carvedMoveIdx: -1,
+    gpuSession: null,
+    gpuCarvedMoveIdx: -1,
+    gpuInFlight: false,
+    disposeSessionAfterFlight: null,
+    pendingProgress: null,
     offX: 0,
     offZ: 0,
   })
 
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
+      simGenRef.current += 1
+      const st = simStateRef.current
+      st.active = false
+      st.pendingProgress = null
+      if (st.gpuSession) {
+        if (st.gpuInFlight) {
+          st.disposeSessionAfterFlight = st.gpuSession
+        } else {
+          st.gpuSession.dispose()
+        }
+        st.gpuSession = null
+        st.gpuCarvedMoveIdx = -1
+      }
+      if (gpuRunnerRef.current) {
+        gpuRunnerRef.current.dispose()
+        gpuRunnerRef.current = null
+      }
       simMeshRef.current?.dispose()
       simMeshRef.current = null
     }
@@ -179,6 +217,157 @@ export function useCncViewport({
     three.current?.invalidate?.()
   }, [canvasMode, selectedPlate, vis.toolpath, layerCount]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  function ensureGpuRunner() {
+    if (gpuRunnerRef.current) return Promise.resolve(gpuRunnerRef.current)
+    if (gpuUnavailableRef.current) return Promise.resolve(null)
+    if (gpuInitPromiseRef.current) return gpuInitPromiseRef.current
+    gpuInitPromiseRef.current = acquireGpuDevice()
+      .then(async (device) => {
+        if (!device) {
+          gpuUnavailableRef.current = true
+          if (mountedRef.current) setGpuSimEngine('cpu')
+          return null
+        }
+        const runner = await makeCncStockSimGpu(device)
+        if (!mountedRef.current) {
+          runner.dispose()
+          return null
+        }
+        gpuRunnerRef.current = runner
+        setGpuSimEngine('gpu')
+        return runner
+      })
+      .catch(() => {
+        gpuUnavailableRef.current = true
+        if (mountedRef.current) setGpuSimEngine('cpu')
+        return null
+      })
+    return gpuInitPromiseRef.current
+  }
+
+  function releaseGpuSession(st) {
+    if (!st.gpuSession) return
+    if (st.gpuInFlight) {
+      st.disposeSessionAfterFlight = st.gpuSession
+    } else {
+      st.gpuSession.dispose()
+    }
+    st.gpuSession = null
+    st.gpuCarvedMoveIdx = -1
+  }
+
+  function applyCpuCarve(st, clamped, sample, targetIdx) {
+    if (targetIdx < st.carvedMoveIdx || clamped === 0) {
+      resetStockHeightfield(st.hf)
+      st.carvedMoveIdx = -1
+      if (st.gpuSession && !st.gpuInFlight) {
+        st.gpuSession.reset()
+        st.gpuCarvedMoveIdx = -1
+      }
+    }
+    const moves = st.extracted.moves
+    if (clamped > 0 && targetIdx >= 0) {
+      const start = Math.max(0, st.carvedMoveIdx + 1)
+      for (let i = start; i < targetIdx; i++) {
+        carveMove(st.hf, moves[i], 1)
+      }
+      carveMove(st.hf, moves[targetIdx], sample.t)
+      st.carvedMoveIdx = targetIdx - 1
+      if (sample.t >= 0.999) st.carvedMoveIdx = targetIdx
+    }
+    if (visRef.current.stock) {
+      const colors = computeComparisonColors(st.hf, 0.25)
+      simMeshRef.current?.update(st.hf, colors, st.offX, st.offZ)
+    } else {
+      simMeshRef.current?.hide()
+    }
+    setSimStats(computeSimStats(st.hf, 0.25))
+  }
+
+  async function runGpuCarve(gen, hf, clamped, sample, targetIdx) {
+    const st = simStateRef.current
+    st.gpuInFlight = true
+    try {
+      const runner = await ensureGpuRunner()
+      if (!mountedRef.current || simGenRef.current !== gen || st.hf !== hf) return
+      if (!runner) {
+        applyCpuCarve(st, clamped, sample, targetIdx)
+        return
+      }
+      if (!st.gpuSession) {
+        st.gpuSession = runner.createSession({
+          stockBox: st.stockBox,
+          gridW: hf.nx,
+          gridH: hf.ny,
+          modelZ: hf.modelZ,
+        })
+        st.gpuCarvedMoveIdx = -1
+      }
+      if (targetIdx < st.gpuCarvedMoveIdx) {
+        st.gpuSession.reset()
+        st.gpuCarvedMoveIdx = -1
+      }
+      const moves = st.extracted.moves
+      const gpuStart = Math.max(0, st.gpuCarvedMoveIdx + 1)
+      const batch = []
+      for (let i = gpuStart; i < targetIdx; i++) {
+        batch.push(moves[i])
+      }
+      if (sample.t >= 0.999) {
+        batch.push(moves[targetIdx])
+      } else {
+        batch.push({ ...moves[targetIdx], tEnd: sample.t })
+      }
+      await st.gpuSession.carveMoves(batch)
+      if (!mountedRef.current || simGenRef.current !== gen || st.hf !== hf) return
+      st.gpuCarvedMoveIdx = targetIdx - 1
+      if (sample.t >= 0.999) st.gpuCarvedMoveIdx = targetIdx
+
+      const readback = await st.gpuSession.readHeightfield()
+      if (!mountedRef.current || simGenRef.current !== gen || st.hf !== hf) return
+      hf.zGrid.set(readback.zGrid)
+      hf.touched.set(readback.touched)
+      st.carvedMoveIdx = st.gpuCarvedMoveIdx
+
+      if (visRef.current.stock) {
+        const colors = await st.gpuSession.compareColors(0.25)
+        if (!mountedRef.current || simGenRef.current !== gen || st.hf !== hf) return
+        simMeshRef.current?.update(hf, colors, st.offX, st.offZ)
+      } else {
+        simMeshRef.current?.hide()
+      }
+      setSimStats(computeSimStats(hf, 0.25))
+      setGpuSimEngine('gpu')
+    } catch {
+      if (st.gpuSession) {
+        try { st.gpuSession.dispose() } catch { /* ignore */ }
+        st.gpuSession = null
+        st.gpuCarvedMoveIdx = -1
+      }
+      gpuUnavailableRef.current = true
+      if (mountedRef.current) setGpuSimEngine('cpu')
+      if (mountedRef.current && simGenRef.current === gen && st.hf === hf) {
+        applyCpuCarve(st, clamped, sample, targetIdx)
+      }
+    } finally {
+      st.gpuInFlight = false
+      if (st.disposeSessionAfterFlight) {
+        try { st.disposeSessionAfterFlight.dispose() } catch { /* ignore */ }
+        st.disposeSessionAfterFlight = null
+      }
+      if (!mountedRef.current && st.gpuSession) {
+        try { st.gpuSession.dispose() } catch { /* ignore */ }
+        st.gpuSession = null
+        st.gpuCarvedMoveIdx = -1
+      }
+      if (mountedRef.current && st.active && st.pendingProgress !== null) {
+        const nextP = st.pendingProgress
+        st.pendingProgress = null
+        applySimAt(nextP)
+      }
+    }
+  }
+
   function applySimAt(p) {
     const st = simStateRef.current
     if (!st.extracted || !st.extracted.moves.length) {
@@ -189,7 +378,7 @@ export function useCncViewport({
     const clamped = Math.max(0, Math.min(1, p))
     const dist = clamped * st.extracted.totalLength
     const sample = sampleMoveAtDistance(st.extracted, dist)
-    if (sample && vis.tool) {
+    if (sample && visRef.current.tool) {
       apiRef.current?.setNozzle?.({
         current: sample.point,
         end: null,
@@ -209,43 +398,50 @@ export function useCncViewport({
     if (!simMeshRef.current && t?.toolpathGroup) {
       simMeshRef.current = makeCncStockSimMesh(t.toolpathGroup, t.invalidate)
     }
+    if (st.gpuInFlight) {
+      st.pendingProgress = clamped
+      return
+    }
     let targetIdx = -1
     if (sample) targetIdx = sample.moveIndex
-    if (targetIdx < st.carvedMoveIdx || clamped === 0) {
-      resetStockHeightfield(st.hf)
-      st.carvedMoveIdx = -1
+    if (clamped === 0 || targetIdx < 0) {
+      applyCpuCarve(st, clamped, sample, targetIdx)
+      return
     }
-    const moves = st.extracted.moves
-    if (clamped > 0 && targetIdx >= 0) {
-      const start = Math.max(0, st.carvedMoveIdx + 1)
-      for (let i = start; i < targetIdx; i++) {
-        carveMove(st.hf, moves[i], 1)
-      }
-      carveMove(st.hf, moves[targetIdx], sample.t)
-      st.carvedMoveIdx = targetIdx - 1
-      if (sample.t >= 0.999) st.carvedMoveIdx = targetIdx
+
+    let start = Math.max(0, st.carvedMoveIdx + 1)
+    if (targetIdx < st.carvedMoveIdx) {
+      start = 0
     }
-    if (vis.stock) {
-      const colors = computeComparisonColors(st.hf, 0.25)
-      simMeshRef.current?.update(st.hf, colors, st.offX, st.offZ)
-    } else {
-      simMeshRef.current?.hide()
+    const batchCount = targetIdx - start + 1
+    const wantGpu = !gpuUnavailableRef.current && (batchCount >= GPU_BATCH_THRESHOLD || st.res >= GPU_HIGH_RES_THRESHOLD)
+    if (wantGpu) {
+      runGpuCarve(simGenRef.current, st.hf, clamped, sample, targetIdx)
+      return
     }
-    setSimStats(computeSimStats(st.hf, 0.25))
+
+    applyCpuCarve(st, clamped, sample, targetIdx)
   }
 
   // 5. Prepare heightfield when entering Simulate or changing resolution/result
   useEffect(() => {
     const r = plateResultsRef.current[selectedPlate]
     const active = tech === 'CNC' && canvasMode === 'simulate' && !!r?.cnc && !!r.layers?.length && !!r.stockBox
+    const st = simStateRef.current
+    st.active = active
     if (!active) {
+      simGenRef.current += 1
+      st.pendingProgress = null
       setPlaying(false)
       simMeshRef.current?.hide()
       if (tech === 'CNC' && canvasMode !== 'preview') apiRef.current?.setNozzle?.(null)
       return
     }
-    const st = simStateRef.current
+    ensureGpuRunner()
     if (st.layers !== r.layers || st.plate !== selectedPlate || st.res !== resolution) {
+      simGenRef.current += 1
+      st.pendingProgress = null
+      releaseGpuSession(st)
       const tools = r.cncRequest?.tools ?? settings?.cnc_tools ?? [defaultCncTool()]
       const ops = r.cncRequest?.ops ?? settings?.cnc_ops ?? []
       const off = plateOffsetsRef.current[selectedPlate] ?? { offX: 0, offZ: 0 }
@@ -256,6 +452,7 @@ export function useCncViewport({
       st.layers = r.layers
       st.plate = selectedPlate
       st.res = resolution
+      st.stockBox = r.stockBox
       st.hf = hf
       st.extracted = extractCncMoves(r.layers, tools, ops)
       st.carvedMoveIdx = -1
@@ -312,6 +509,7 @@ export function useCncViewport({
       playing,
       speed,
       resolution,
+      gpuSimEngine,
       onSeek: (p) => {
         const clamped = Math.max(0, Math.min(1, p))
         setPlaying(false)

@@ -23,8 +23,13 @@ import { acquireContourDevice, makeContourGpu } from './contour_gpu.js'
 import { kernelHasContourPhase, sliceWithContourGpu } from './contour_slice.js'
 import { makeSupportGpu } from './support_gpu.js'
 import { kernelHasSupportPhase, sliceWithSupportGpu, slicesOrganicSupport } from './support_slice.js'
+import { makeTravelGpu, optimizeToolpathTravel, optimizeGcodeTravel } from './travel_gpu.js'
+import { makeOffsetGpu, generateOffsets } from './offset_gpu.js'
+import { makeCncDropCutterGpu, generateCncHeightfield } from './cnc_dropcutter_gpu.js'
+import { parseBinarySTL } from './sla_core.js'
 import { FILL_TOOLS } from 'three-slicer-viewer/paint'
 import { asExported, finalizedExport, hasReadBack, readBack } from 'three-slicer-viewer/gcode'
+import { buildToolpathPayload, collectToolpathTransferables } from 'three-slicer-viewer/toolpath'
 import { KERNEL_WASM_BYTES } from './kernel_wasm_bytes.js'
 
 // The kernel parses `params` as JSON text, so the raw protocol used to require a string — while the direct handle
@@ -112,9 +117,19 @@ let modPromise = null
 let gpuDevicePromise = null
 let contourGpuPromise = null
 let supportGpuPromise = null
+let travelGpuPromise = null
+let offsetGpuPromise = null
+let cncDropCutterGpuPromise = null
 let gpuReason = null
 let gpuAbsent = false
-const forgetGpu = () => { gpuDevicePromise = null; contourGpuPromise = null; supportGpuPromise = null }
+const forgetGpu = () => {
+  gpuDevicePromise = null
+  contourGpuPromise = null
+  supportGpuPromise = null
+  travelGpuPromise = null
+  offsetGpuPromise = null
+  cncDropCutterGpuPromise = null
+}
 const gpuFailed = (error) => {
   say('warn', '[slicer.worker] GPU unavailable:', error)
   gpuReason = `no WebGPU device: ${error?.message ?? error}`
@@ -136,6 +151,18 @@ const supportGpuOf = () => {
   supportGpuPromise ??= gpuDeviceOf().then(device => device && makeSupportGpu(device)).catch(gpuFailed)
   return supportGpuPromise
 }
+const travelGpuOf = () => {
+  travelGpuPromise ??= gpuDeviceOf().then(device => device && makeTravelGpu(device)).catch(gpuFailed)
+  return travelGpuPromise
+}
+const offsetGpuOf = () => {
+  offsetGpuPromise ??= gpuDeviceOf().then(device => device && makeOffsetGpu(device)).catch(gpuFailed)
+  return offsetGpuPromise
+}
+const cncDropCutterGpuOf = () => {
+  cncDropCutterGpuPromise ??= gpuDeviceOf().then(device => device && makeCncDropCutterGpu(device)).catch(gpuFailed)
+  return cncDropCutterGpuPromise
+}
 // The most threads this slice may run at once (`threads` on the message, the kernel's thread_limit.h); absent means no
 //  limit, and every slice sets it, so a limit never outlives the run that asked for it. A kernel without the binding
 //  runs as it always did.
@@ -144,29 +171,38 @@ const applyThreadLimit = (Module, d) => Module.set_thread_limit?.(Number(d.threa
 const runSlice = async (Module, d, onProgress) => {
   applyThreadLimit(Module, d)
   const stl = new Uint8Array(d.stl), text = paramsText(d.params)
-  if (!d.gpu) return Module.slice(stl, text, onProgress)
-  const cpu = (reason) => {
-    const result = Module.slice(stl, text, onProgress)
-    if (result?.stats) { result.stats.contour_engine = 'cpu'; result.stats.contour_engine_reason = reason }
-    return result
+  if (!d.gpu) {
+    Module.travel_phase_mode?.(0)
+    return Module.slice(stl, text, onProgress)
   }
-  if (!kernelHasContourPhase(Module)) return cpu('this kernel build has no contour phase')
-  const canceled = () => { const flag = Module.cancel_flag_view?.(); return !!flag && flag[0] !== 0 }
-  // An organic tree support is most of such a slice (measured: 63 % of a 28-plate project's kernel time), so that slice
-  //  has its branches made on the GPU and its contours left to the kernel; any other slice takes the contour path.
-  //  The device and the pipelines are asked for here and awaited after the kernel has run up to the support tips:
-  //  awaited first, eight workers asking at once each waited ~1.2 s before their kernel started (measured, Chrome 157,
-  //  a 28-plate project: slice-all 13.7-14.0 s). A worker that already knows it has no device slices plainly.
-  if (!gpuAbsent && self.navigator?.gpu && kernelHasSupportPhase(Module) && slicesOrganicSupport(text)) {
-    return sliceWithSupportGpu({ kernel: Module, supportGpu: supportGpuOf(), unavailableReason: () => gpuReason, stl, paramsText: text, onProgress, canceled })
+  const hasNativeTravel = typeof Module.travel_phase_mode === 'function'
+  if (hasNativeTravel) Module.travel_phase_mode(1)
+  try {
+    const cpu = (reason) => {
+      const result = Module.slice(stl, text, onProgress)
+      if (result?.stats) { result.stats.contour_engine = 'cpu'; result.stats.contour_engine_reason = reason }
+      return result
+    }
+    if (!kernelHasContourPhase(Module)) return cpu('this kernel build has no contour phase')
+    const canceled = () => { const flag = Module.cancel_flag_view?.(); return !!flag && flag[0] !== 0 }
+    // An organic tree support is most of such a slice (measured: 63 % of a 28-plate project's kernel time), so that slice
+    //  has its branches made on the GPU and its contours left to the kernel; any other slice takes the contour path.
+    //  The device and the pipelines are asked for here and awaited after the kernel has run up to the support tips:
+    //  awaited first, eight workers asking at once each waited ~1.2 s before their kernel started (measured, Chrome 157,
+    //  a 28-plate project: slice-all 13.7-14.0 s). A worker that already knows it has no device slices plainly.
+    if (!gpuAbsent && self.navigator?.gpu && kernelHasSupportPhase(Module) && slicesOrganicSupport(text)) {
+      return await sliceWithSupportGpu({ kernel: Module, supportGpu: supportGpuOf(), unavailableReason: () => gpuReason, stl, paramsText: text, onProgress, canceled })
+    }
+    const gpu = await contourGpuOf()
+    if (!gpu) return cpu(gpuReason)
+    // The mesh route (the GPU cuts and chains the layers too) only on the single-threaded kernel. Measured on a 3M-facet
+    //  model (node, Dawn): st's own cut and chain is 419-442 ms against 34-154 ms of mesh hand-over + 64-153 ms on the GPU;
+    //  mt's is 64-77 ms on its threads, and the mesh route came out 20 ms slower in the front and 0.02-0.18 s in the slice.
+    const meshRoute = kernelKind === 'st'
+    return await sliceWithContourGpu({ kernel: Module, contourGpu: gpu, stl, paramsText: text, onProgress, canceled, meshRoute })
+  } finally {
+    if (hasNativeTravel) Module.travel_phase_mode(0)
   }
-  const gpu = await contourGpuOf()
-  if (!gpu) return cpu(gpuReason)
-  // The mesh route (the GPU cuts and chains the layers too) only on the single-threaded kernel. Measured on a 3M-facet
-  //  model (node, Dawn): st's own cut and chain is 419-442 ms against 34-154 ms of mesh hand-over + 64-153 ms on the GPU;
-  //  mt's is 64-77 ms on its threads, and the mesh route came out 20 ms slower in the front and 0.02-0.18 s in the slice.
-  const meshRoute = kernelKind === 'st'
-  return sliceWithContourGpu({ kernel: Module, contourGpu: gpu, stl, paramsText: text, onProgress, canceled, meshRoute })
 }
 
 // A slice made what the viewer shows (three-slicer-viewer/gcode asExported), here beside the kernel rather than on the
@@ -174,6 +210,82 @@ const runSlice = async (Module, d, onProgress) => {
 //  them. A result with no text to read back is returned as it came, unmarked, and the viewer assembles it itself.
 //  With `deferPreview` (a slice-all) the read-back is left for the `readback` command the run sends once its last plate
 //  is cut: the result is then the finalized G-code with the kernel's own layers, marked `previewPending`.
+const applyGpuPostPasses = async (shown, d, nativeTravel = false) => {
+  if (!d.gpu || !shown?.stats || shown.stats.sla || shown.previewPending) return shown
+  if (!Array.isArray(shown.layers) || shown.layers.length === 0) return shown
+  let out = shown
+  // 1. Default when GPU acceleration is active: role-preserving travel optimization.
+  //    When the WASM kernel exports `travel_phase_mode`, reordering already ran in C++ right before G-code
+  //    emission (zero JS string parsing/reassembly overhead, works with M82/M83/G2/G3/MM).
+  if (nativeTravel) {
+    out = {
+      ...out,
+      stats: {
+        ...out.stats,
+        travel_engine: 'wasm',
+        travel_engine_reason: null,
+        travel_gcode_synced: true,
+      },
+    }
+  } else if (!gpuAbsent && self.navigator?.gpu) {
+    try {
+      const travelGpu = await travelGpuOf()
+      if (travelGpu) {
+        let synced = false
+        if (typeof out.gcode === 'string' && out.gcode.length > 0) {
+          const gOpt = await optimizeGcodeTravel({
+            gcode: out.gcode,
+            options: { preserveRoles: true, travelGpu },
+          })
+          if (gOpt.stats.engine !== 'skipped') {
+            const rebuilt = readBack({ gcode: gOpt.gcode, stats: out.stats }, paramsText(d.params))
+            let nextLayers = out.layers
+            if (Array.isArray(rebuilt?.layers) && rebuilt.layers.length > 0) nextLayers = rebuilt.layers
+            out = {
+              ...out,
+              gcode: gOpt.gcode,
+              layers: nextLayers,
+              stats: {
+                ...out.stats,
+                ...(rebuilt?.stats ?? {}),
+                travel_engine: gOpt.stats.engine,
+                travel_engine_reason: gOpt.stats.reason,
+                travel_saved_mm: gOpt.stats.savedMm,
+                travel_saved_pct: gOpt.stats.savedPct,
+                travel_gpu_ms: gOpt.stats.gpuMs,
+                travel_gcode_synced: true,
+              },
+            }
+            synced = true
+          }
+        }
+        if (!synced) {
+          // Never mutate preview layers when G-code optimization was skipped or failed — preview and G-code must match.
+          out = {
+            ...out,
+            stats: {
+              ...out.stats,
+              travel_engine: 'skipped',
+              travel_engine_reason: 'G-code optimization skipped; preview kept verbatim',
+              travel_gcode_synced: false,
+            },
+          }
+        }
+      } else {
+        out = { ...out, stats: { ...out.stats, travel_engine: 'cpu', travel_engine_reason: gpuReason ?? 'no WebGPU device' } }
+      }
+    } catch (error) {
+      out = { ...out, stats: { ...out.stats, travel_engine: 'cpu', travel_engine_reason: String(error?.message ?? error) } }
+    }
+  } else {
+    out = { ...out, stats: { ...out.stats, travel_engine: 'cpu', travel_engine_reason: gpuReason ?? 'no WebGPU device' } }
+  }
+
+  // Note: experimental `offset_gpu` (JFA+1) is not run as a throwaway post-pass here because its output is not yet
+  // wired into WASM toolpath generation; running it only for stats would add latency without changing the slice.
+  return out
+}
+
 const exportedResult = (result, layers, gcodeChunks, params, deferPreview) => {
   let assembled = result
   if (result?.stats?.streamed) assembled = { ...result, layers, gcode: gcodeChunks.join('') }
@@ -356,8 +468,11 @@ const handleMessage = async (e) => {
       }
       const onProgress = (frac) => reply({ type: 'progress', done: Math.round(Number(frac) * 100), total: 100 })
       const started = performance.now()
-      const r = Kernel.slice_cnc(new Uint8Array(d.stl), params, onProgress)
+      const stlBytes = new Uint8Array(d.stl)
+      const r = Kernel.slice_cnc(stlBytes, params, onProgress)
       if (r && r.error) { reply({ type: 'error', error: String(r.error) }); return }
+      // Note: `cnc_dropcutter_gpu` is kept standalone until it replaces OpenCAMLib's heightfield inside slice_cnc,
+      // rather than running as an extra throwaway pass after CPU CNC slicing finishes.
       const transfer = []
       for (const layer of r.layers ?? []) {
         if (layer.paths?.buffer) transfer.push(layer.paths.buffer)
@@ -413,7 +528,15 @@ const handleMessage = async (e) => {
     // The read-back a `deferPreview` slice left out: the finalized G-code back in, its preview layers and figures out.
     if (d.cmd === 'readback') {
       const shown = readBack({ gcode: d.gcode, stats: d.stats }, paramsText(d.params))
-      reply({ type: 'readback', layers: shown.layers ?? null, stats: shown.stats }, layerBuffers(shown.layers))
+      let toolpathPayload = null
+      const transfer = new Set(layerBuffers(shown.layers))
+      if (d.packToolpath === true && shown.layers?.length) {
+        toolpathPayload = buildToolpathPayload(shown.layers, d.lineWidth, { cnc: !!d.cnc })
+        for (const buf of collectToolpathTransferables(toolpathPayload)) transfer.add(buf)
+      }
+      const message = { type: 'readback', layers: shown.layers ?? null, stats: shown.stats }
+      if (toolpathPayload) message.toolpathPayload = toolpathPayload
+      reply(message, Array.from(transfer))
       return
     }
     // Stage 20: manual support painting — selector state persists in this worker Module (slicing uses the same Module).
@@ -599,7 +722,7 @@ const handleMessage = async (e) => {
     //  them without the client having to re-derive anything.
     const result = withSliceThroughput(withSliceWarnings(r), performance.now() - started)
     if (exportedPreview) {
-      const shown = exportedResult(result, streamedLayers, streamedGcode, d.params, d.deferPreview === true)
+      const shown = await applyGpuPostPasses(exportedResult(result, streamedLayers, streamedGcode, d.params, d.deferPreview === true), d, typeof Module.travel_phase_mode === 'function')
       reply({ type: 'done', result: shown }, layerBuffers(shown.layers))
       return
     }

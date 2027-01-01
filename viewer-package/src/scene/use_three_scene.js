@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'; import * as THREE from 'three'; impor
 import { buildSlaGroup, disposeSceneGroup as disposeGroup } from './sla_preview_mesh.js'; import { isClick } from '../core/click.js'; import { seatShift } from '../core/model_soup.js'; import { createSceneTools, applyNegativeLook } from './scene_tools.js'
 import { platePosition, plateIndexAtXZ, plateLayoutHetero, nextPlacement } from '../core/plate_layout.js'; import { uniformPlateDims } from '../core/plate_settings.js'; import { makeSlaRaster } from './sla_raster.js'
 import { buildMergedSTL, exportObjects } from '../core/model_geometry.js'; import { towerSelectionRule } from '../core/tower_layout.js'
-import { buildOverhangGeometry } from './overhang_view.js'; import { makeNozzleMarker } from './nozzle_marker.js'; import { makeCncStockOverlay } from './cnc_stock_overlay.js'; import { rebuildPlates, followPlateLayout, refitCameraToPlates, fitCameraDepth } from './plate_scene.js'; import { DEPTH_NEAR, DEPTH_FAR } from '../core/camera_depth.js'
+import { createDynamicDpr } from './dynamic_dpr.js'; import { buildOverhangGeometry } from './overhang_view.js'; import { makeNozzleMarker } from './nozzle_marker.js'; import { makeCncStockOverlay } from './cnc_stock_overlay.js'; import { rebuildPlates, followPlateLayout, refitCameraToPlates, fitCameraDepth } from './plate_scene.js'; import { DEPTH_NEAR, DEPTH_FAR } from '../core/camera_depth.js'
 import { createScaleBox, clampMeshScale } from './scale_box.js'; import { fitGizmoToSelection } from './gizmo_fit.js'; import { createBodyDrag } from './body_drag.js'; import { gridRaycast } from './grid_raycast.js'; import { createFineTransform } from './fine_transform.js'
 import { createBoxSelect } from './box_select.js'; import { createPaintInput } from './paint_input.js'; import { createSectionPlane } from './section_plane.js'
 import { DEFAULT_BED, DEFAULT_FILAMENT_COLORS } from '../core/viewer_defaults.js'; import { FILAMENT_MATERIAL_PRESETS } from '../core/filament_materials.js'; import { THEME } from '../core/theme.js'
@@ -59,8 +59,8 @@ export function useThreeScene(deps) {
       setOk(false); setStatus('Cannot create a WebGL context in this environment (headless / no GPU).'); return
     }
     let w = mount.clientWidth || 800, h = mount.clientHeight || 480
-    const renderer = new THREE.WebGLRenderer({ antialias: true })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.setSize(w, h); renderer.setClearColor(THEME.sceneBackground, 1)
     renderer.domElement.setAttribute('data-webgl', renderer.getContext() ? 'ok' : 'fail')
     mount.appendChild(renderer.domElement)
@@ -162,7 +162,7 @@ export function useThreeScene(deps) {
     let renderSuspended = false
     const invalidate = () => { renderPending = true }
     three.current.invalidate = invalidate
-    orbit.addEventListener('change', invalidate)
+    const dynamicDpr = createDynamicDpr(renderer, orbit, { canvasModeRef, getSize: () => ({ w, h }), invalidate })
     transform.addEventListener('change', invalidate)
     renderer.domElement.addEventListener('pointermove', invalidate)
 
@@ -854,7 +854,7 @@ export function useThreeScene(deps) {
     // The shortcut body lives in component scope (keyRef — captures the latest state/functions each render). The effect only forwards.
     const onKey = e => { keyRef.current?.(e); invalidate() }
     window.addEventListener('keydown', onKey)
-    const ro = new ResizeObserver(() => { w = mount.clientWidth || w; h = mount.clientHeight || h; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h); invalidate() })
+    const ro = new ResizeObserver(() => { w = mount.clientWidth || w; h = mount.clientHeight || h; camera.aspect = w / h; camera.updateProjectionMatrix(); dynamicDpr.sync(); renderer.setSize(w, h); invalidate() })
     ro.observe(mount)
     setStatus(statusText())
     let raf = 0, lastRender = 0
@@ -879,7 +879,7 @@ export function useThreeScene(deps) {
     loop()
 
     return () => {
-      cancelAnimationFrame(raf); cancelAnimationFrame(hoverFrame); sceneTools.dispose()
+      dynamicDpr.dispose(); cancelAnimationFrame(raf); cancelAnimationFrame(hoverFrame); sceneTools.dispose()
       ro.disconnect(); window.removeEventListener('keydown', onKey)
       renderer.domElement.removeEventListener('pointermove', onMove); renderer.domElement.removeEventListener('pointerdown', onDown)
       renderer.domElement.removeEventListener('pointerdown', onRmbDown); renderer.domElement.removeEventListener('pointerup', onRmbUp); renderer.domElement.removeEventListener('contextmenu', onCtxMenu)

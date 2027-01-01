@@ -291,4 +291,43 @@ const params = { display_width: 100, display_height: 50, display_pixels_x: 1000,
   ok('role sidecar: rides the archive end to end')
 }
 
+// [hollow] makeSL1 with hollow option carves interior of gray8 masks and marks config.ini hollow = 1
+{
+  const smallParams = {
+    display_width: 32, display_height: 32,
+    display_pixels_x: 32, display_pixels_y: 32,
+    display_orientation: 'landscape',
+    layer_height: 1.0,
+  }
+  const rectLoop = Float32Array.from([
+    -10, -10, 1, 1,  10, -10, 1, 1,
+     10, -10, 1, 1,  10,  10, 1, 1,
+     10,  10, 1, 1, -10,  10, 1, 1,
+    -10,  10, 1, 1, -10, -10, 1, 1,
+  ])
+  const layers = []
+  for (let i = 0; i < 12; i++) {
+    layers.push({ z: (i + 1) * 1.0, paths: rectLoop })
+  }
+  const solidBytes = await makeSL1({
+    layers, params: smallParams, stats: { layers: 12, layer_height: 1.0 },
+    jobName: 'cube', timestamp: '2026-01-01T00:00:00Z',
+  })
+  const hollowBytes = await makeSL1({
+    layers, params: smallParams, stats: { layers: 12, layer_height: 1.0 },
+    jobName: 'cube', timestamp: '2026-01-01T00:00:00Z',
+    hollow: { wallThicknessMm: 2.0, device: null },
+  })
+  const solidParsed = parseSl1(solidBytes)
+  const hollowParsed = parseSl1(hollowBytes)
+  assert.equal(solidParsed.config.hollow, 0)
+  assert.equal(hollowParsed.config.hollow, 1)
+  assert.equal(hollowParsed.layers.length, 12)
+  // Bottom layer (0) is within wall thickness of z=0 boundary -> identical to solid
+  assert.deepEqual(Array.from(hollowParsed.layers[0].png), Array.from(solidParsed.layers[0].png))
+  // Middle layer (6) has its interior carved out -> differs from solid
+  assert.notDeepEqual(Array.from(hollowParsed.layers[6].png), Array.from(solidParsed.layers[6].png))
+  ok('hollow: makeSL1 carves interior masks and marks config.ini hollow = 1')
+}
+
 console.log(`test_sl1: ${passed} checks passed`)

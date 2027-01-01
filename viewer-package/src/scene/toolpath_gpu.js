@@ -13,3 +13,4 @@ export {
 } from '../core/toolpath_segments.js'
 export { VIEW_TYPES, computeColors, computeSegmentColors } from '../core/toolpath_views.js'
 export { VERTEX_DATA, makeToolpath } from './toolpath_mesh.js'
+export { buildToolpathPayload, collectToolpathTransferables } from '../core/toolpath_pack.js'

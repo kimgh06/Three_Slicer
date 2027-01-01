@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { GPU_ACCELERATION_MODES, gpuAccelerationMode } from '../core/gpu_acceleration.js'
+import { GPU_ACCELERATION_MODES, gpuAccelerationMode, gpuOffsetEnabled } from '../core/gpu_acceleration.js'
 
 // The sidebar's fixed bottom bar: the slice button, split as upstream's is, so the current plate is one click and the
 // ▾ holds the all-plates run; the export; and the slice options on a line of their own. While a slice runs the button
@@ -13,8 +13,8 @@ export default function SliceBar({
   slaResult = false, slaTech = false, cncTech = false, onExportSl1 = null, exporting = null, sl1Ready = null, onExportGcode3mf = null, onExportPlateGcode3mf = null,
   onPreviewGcode = null,
   // GPU acceleration of the polygon booleans (core/gpu_acceleration.js): the settings map's raw `gpu_acceleration` value.
-  //  onSetting(key, value) writes a viewer knob (`slice_workers`, `gpu_acceleration`) into the host's settings map.
-  gpuSetting = null, onSetting,
+  //  onSetting(key, value) writes a viewer knob (`slice_workers`, `gpu_acceleration`, `gpu_offset`) into the host's settings map.
+  gpuSetting = null, gpuOffsetSetting = false, onSetting,
 }) {
   const plates = plateCount > 1
   let sliceTitle = 'Slice the current plate (Ctrl+R)'
@@ -49,6 +49,7 @@ export default function SliceBar({
     setExportMenuOpen(open => !open)
   }
   const gpuMode = gpuAccelerationMode({ gpu_acceleration: gpuSetting })
+  const gpuOffsetOn = gpuOffsetEnabled({ gpu_offset: gpuOffsetSetting })
   let workersValue = 0
   if (workers > 0) workersValue = Math.min(workers, maxWorkers, memoryWorkers)
   return (
@@ -97,6 +98,11 @@ export default function SliceBar({
             {GPU_ACCELERATION_MODES.map(mode => <option key={mode} value={mode}>{GPU_LABEL[mode]}</option>)}
           </select>
         </label>
+        {gpuMode !== 'off' && !slaTech && !cncTech && (
+          <label className="gpu-offset" data-testid="gpu-offset" title="Experimental: also compute 2D JFA+1 distance-field offsets and Voronoi medial-axis cells on the GPU">
+            <input type="checkbox" checked={gpuOffsetOn} onChange={e => onSetting('gpu_offset', e.target.checked)} /> JFA offset
+          </label>
+        )}
         {plates && (
           <>
             {/* How many plates slice at once. Auto is one per core on the threaded kernel, each with a share of the
