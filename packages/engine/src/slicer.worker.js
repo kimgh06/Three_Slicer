@@ -29,6 +29,7 @@ import { makeCncDropCutterGpu, generateCncHeightfield } from './cnc_dropcutter_g
 import { parseBinarySTL } from './sla_core.js'
 import { FILL_TOOLS } from 'three-slicer-viewer/paint'
 import { asExported, finalizedExport, hasReadBack, readBack } from 'three-slicer-viewer/gcode'
+import { buildToolpathPayload, collectToolpathTransferables } from 'three-slicer-viewer/toolpath'
 import { KERNEL_WASM_BYTES } from './kernel_wasm_bytes.js'
 
 // The kernel parses `params` as JSON text, so the raw protocol used to require a string — while the direct handle
@@ -259,20 +260,13 @@ const applyGpuPostPasses = async (shown, d, nativeTravel = false) => {
           }
         }
         if (!synced) {
-          const opt = await optimizeToolpathTravel({
-            layers: out.layers,
-            options: { preserveRoles: true, travelGpu },
-          })
+          // Never mutate preview layers when G-code optimization was skipped or failed — preview and G-code must match.
           out = {
             ...out,
-            layers: opt.layers,
             stats: {
               ...out.stats,
-              travel_engine: opt.stats.engine,
-              travel_engine_reason: opt.stats.reason,
-              travel_saved_mm: opt.stats.savedMm,
-              travel_saved_pct: opt.stats.savedPct,
-              travel_gpu_ms: opt.stats.gpuMs,
+              travel_engine: 'skipped',
+              travel_engine_reason: 'G-code optimization skipped; preview kept verbatim',
               travel_gcode_synced: false,
             },
           }
@@ -287,47 +281,8 @@ const applyGpuPostPasses = async (shown, d, nativeTravel = false) => {
     out = { ...out, stats: { ...out.stats, travel_engine: 'cpu', travel_engine_reason: gpuReason ?? 'no WebGPU device' } }
   }
 
-  // 2. Opt-in experimental option (`gpu_offset: true`): 2D JFA+1 distance-field offset & Voronoi medial-axis pass.
-  if (d.gpuOffset === true) {
-    if (!gpuAbsent && self.navigator?.gpu) {
-      try {
-        const offsetGpu = await offsetGpuOf()
-        if (offsetGpu) {
-          let parsedParams = d.params
-          if (typeof parsedParams === 'string') {
-            try { parsedParams = JSON.parse(parsedParams) } catch { parsedParams = {} }
-          }
-          const off = await generateOffsets({
-            layers: out.layers,
-            options: {
-              offsetGpu,
-              wallLoops: parsedParams?.wall_loops ?? 2,
-              lineWidth: parsedParams?.line_width ?? 0.42,
-              maxGridDim: 256,
-              cellSize: 0.25,
-            },
-          })
-          out = {
-            ...out,
-            stats: {
-              ...out.stats,
-              offset_engine: off.stats.engine,
-              offset_engine_reason: off.stats.reason,
-              offset_polylines: off.stats.totalPolylines,
-              offset_voronoi_cells: off.stats.totalVoronoiCells,
-              offset_gpu_ms: off.stats.gpuMs,
-            },
-          }
-        } else {
-          out = { ...out, stats: { ...out.stats, offset_engine: 'cpu', offset_engine_reason: gpuReason ?? 'no WebGPU device' } }
-        }
-      } catch (error) {
-        out = { ...out, stats: { ...out.stats, offset_engine: 'cpu', offset_engine_reason: String(error?.message ?? error) } }
-      }
-    } else {
-      out = { ...out, stats: { ...out.stats, offset_engine: 'cpu', offset_engine_reason: gpuReason ?? 'no WebGPU device' } }
-    }
-  }
+  // Note: experimental `offset_gpu` (JFA+1) is not run as a throwaway post-pass here because its output is not yet
+  // wired into WASM toolpath generation; running it only for stats would add latency without changing the slice.
   return out
 }
 
@@ -516,67 +471,8 @@ const handleMessage = async (e) => {
       const stlBytes = new Uint8Array(d.stl)
       const r = Kernel.slice_cnc(stlBytes, params, onProgress)
       if (r && r.error) { reply({ type: 'error', error: String(r.error) }); return }
-      if (d.gpu && r?.stats) {
-        if (!gpuAbsent && self.navigator?.gpu) {
-          try {
-            const parsed = parseBinarySTL(stlBytes)
-            if (!parsed.error && parsed.count > 0) {
-              const dropCutterGpu = await cncDropCutterGpuOf()
-              if (dropCutterGpu) {
-                let parsedParams = d.params
-                if (typeof parsedParams === 'string') {
-                  try { parsedParams = JSON.parse(parsedParams) } catch { parsedParams = {} }
-                }
-                let tools = []
-                if (Array.isArray(parsedParams?.tools)) tools = parsedParams.tools
-                let ops = []
-                if (Array.isArray(parsedParams?.ops)) ops = parsedParams.ops
-                const activeOp = ops.find(op => op && op.enabled !== false)
-                let activeTool = null
-                if (activeOp?.toolId) activeTool = tools.find(t => t && t.id === activeOp.toolId) ?? null
-                if (!activeTool) activeTool = tools[0] ?? null
-                const toolType = { flat: 'flat', ball: 'ball', bull: 'bull' }[activeTool?.type] ?? 'flat'
-                let toolRadius = 3.0
-                const diam = Number(activeTool?.diameter)
-                if (Number.isFinite(diam) && diam > 0) toolRadius = diam / 2
-                let cornerRadius = 0
-                const cr = Number(activeTool?.cornerRadius)
-                if (Number.isFinite(cr) && cr >= 0) cornerRadius = cr
-                let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
-                for (let i = 0; i < parsed.tris.length; i += 3) {
-                  const x = parsed.tris[i], y = parsed.tris[i + 1]
-                  if (x < minX) minX = x
-                  if (x > maxX) maxX = x
-                  if (y < minY) minY = y
-                  if (y > maxY) maxY = y
-                }
-                const gridW = 128
-                const gridH = 128
-                const stepX = Math.max(0.05, (maxX - minX) / (gridW - 1))
-                const stepY = Math.max(0.05, (maxY - minY) / (gridH - 1))
-                const hf = await generateCncHeightfield({
-                  positions: parsed.tris,
-                  options: { toolType, toolRadius, cornerRadius, gridW, gridH, stepX, stepY },
-                  dropCutterGpu,
-                })
-                r.stats.dropcutter_engine = hf.stats.engine
-                r.stats.dropcutter_engine_reason = hf.stats.reason
-                r.stats.dropcutter_gpu_ms = hf.stats.gpuMs
-                r.stats.dropcutter_samples = hf.stats.samples
-              } else {
-                r.stats.dropcutter_engine = 'cpu'
-                r.stats.dropcutter_engine_reason = gpuReason ?? 'no WebGPU device'
-              }
-            }
-          } catch (error) {
-            r.stats.dropcutter_engine = 'cpu'
-            r.stats.dropcutter_engine_reason = String(error?.message ?? error)
-          }
-        } else {
-          r.stats.dropcutter_engine = 'cpu'
-          r.stats.dropcutter_engine_reason = gpuReason ?? 'no WebGPU device'
-        }
-      }
+      // Note: `cnc_dropcutter_gpu` is kept standalone until it replaces OpenCAMLib's heightfield inside slice_cnc,
+      // rather than running as an extra throwaway pass after CPU CNC slicing finishes.
       const transfer = []
       for (const layer of r.layers ?? []) {
         if (layer.paths?.buffer) transfer.push(layer.paths.buffer)
@@ -632,7 +528,15 @@ const handleMessage = async (e) => {
     // The read-back a `deferPreview` slice left out: the finalized G-code back in, its preview layers and figures out.
     if (d.cmd === 'readback') {
       const shown = readBack({ gcode: d.gcode, stats: d.stats }, paramsText(d.params))
-      reply({ type: 'readback', layers: shown.layers ?? null, stats: shown.stats }, layerBuffers(shown.layers))
+      let toolpathPayload = null
+      const transfer = new Set(layerBuffers(shown.layers))
+      if (d.packToolpath === true && shown.layers?.length) {
+        toolpathPayload = buildToolpathPayload(shown.layers, d.lineWidth, { cnc: !!d.cnc })
+        for (const buf of collectToolpathTransferables(toolpathPayload)) transfer.add(buf)
+      }
+      const message = { type: 'readback', layers: shown.layers ?? null, stats: shown.stats }
+      if (toolpathPayload) message.toolpathPayload = toolpathPayload
+      reply(message, Array.from(transfer))
       return
     }
     // Stage 20: manual support painting — selector state persists in this worker Module (slicing uses the same Module).

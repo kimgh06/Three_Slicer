@@ -309,6 +309,18 @@ const sphereDrained = hollowMasksCpu(sphereLayers, drainHoleOpts)
   assert.equal(nullRes.stats.solidBefore, sphereDrained.stats.solidBefore)
   assert.equal(nullRes.stats.solidAfter, sphereDrained.stats.solidAfter)
 
+  // Memory budget guard: an oversized volume must throw RangeError instead of OOMing CPU
+  assert.throws(() => {
+    hollowMasksCpu(sphereLayers, { ...drainHoleOpts, maxDistBufferBytes: 1024 })
+  }, RangeError)
+  await assert.rejects(async () => {
+    await hollowSlaLayers({
+      layers: sphereLayers,
+      options: { ...drainHoleOpts, maxDistBufferBytes: 1024 },
+      hollowGpu: { hollowMasks: async () => { throw new Error('buffer exceeds device limit') }, dispose: () => {} },
+    })
+  }, /exceeds device limit/)
+
   const brokenDevice = {
     createShaderModule: () => { throw new Error('simulated WebGPU device lost') },
   }

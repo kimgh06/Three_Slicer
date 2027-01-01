@@ -430,8 +430,27 @@ const slicedCpu = await optimizeToolpathTravel({ layers: sliced.layers, device: 
   assert.match(m82Out.stats.reason, /M82/)
   assert.equal(m82Out.gcode, m82Gcode, 'M82 G-code must be returned untouched')
 
+  // Safety guard: G92 inside a layer must be returned untouched
+  const g92Gcode = sliced.gcode.replace('; LAYER 0', '; LAYER 0\nG92 E0')
+  const g92Out = await optimizeGcodeTravel({ gcode: g92Gcode, device: null })
+  assert.equal(g92Out.stats.engine, 'skipped')
+  assert.match(g92Out.stats.reason, /G92/)
+  assert.equal(g92Out.gcode, g92Gcode, 'G92 G-code must be returned untouched')
+
+  // Safety guard: single-axis XY modal move (omitted Y) must be returned untouched
+  const modalGcode = 'M83\nG90\n; LAYER 0 Z0.2\nG0 X0 Y0\nG1 X5 E0.2\n'
+  const modalOut = await optimizeGcodeTravel({ gcode: modalGcode, device: null })
+  assert.equal(modalOut.stats.engine, 'skipped')
+  assert.match(modalOut.stats.reason, /single-axis/i)
+  assert.equal(modalOut.gcode, modalGcode, 'single-axis modal move G-code must be returned untouched')
+
+  // Regression guard: consecutive detour G0 moves must close the active group and preserve order
+  const detourGcode = 'M83\nG90\n; LAYER 0 Z0.2\nG0 X0 Y0\nG1 X1.000 Y0.000 E0.1\nG0 X1 Y5\nG0 X5 Y5\nG1 X6.000 Y5.000 E0.1\n'
+  const detourOut = await optimizeGcodeTravel({ gcode: detourGcode, device: null })
+  assert.equal(detourOut.gcode, detourGcode, 'detour G0 sequence must remain in exact original order')
+
   const gSavedPct = ((travelBefore - travelAfter) / Math.max(travelBefore, 1e-9)) * 100
-  ok(`[gcode-sync] 3x3 pillars (${parsedAfter.layers.length} layers): re-parsed travel ${travelBefore.toFixed(1)} -> ${travelAfter.toFixed(1)} mm (-${gSavedPct.toFixed(1)}%), extr relDiff=${extrRelDiff.toExponential(2)}, E diff=${Math.abs(eAfter - eBefore).toExponential(2)}; M82 skipped safely`)
+  ok(`[gcode-sync] 3x3 pillars (${parsedAfter.layers.length} layers): re-parsed travel ${travelBefore.toFixed(1)} -> ${travelAfter.toFixed(1)} mm (-${gSavedPct.toFixed(1)}%), extr relDiff=${extrRelDiff.toExponential(2)}, E diff=${Math.abs(eAfter - eBefore).toExponential(2)}; M82/G92/modal/detour safe`)
 }
 
 // ── 6. [fallback] Null device & failing fake device ──────────────────────────────────────────────

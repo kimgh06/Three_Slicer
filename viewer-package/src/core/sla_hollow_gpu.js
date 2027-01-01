@@ -201,6 +201,20 @@ function pointInDrainHoleCpu(px, py, pz, holeData, holeIndex) {
   return distSq <= rSq
 }
 
+const DEFAULT_MAX_DIST_BUFFER_BYTES = 256 * 1024 * 1024 // 256 MiB per EDT buffer (512 MiB for ping-pong pair)
+
+function assertHollowMemoryBudget(width, height, depth, maxDistBytes = DEFAULT_MAX_DIST_BUFFER_BYTES) {
+  const totalVoxels = width * height * depth
+  const distBytes = totalVoxels * 4
+  if (!Number.isFinite(distBytes) || distBytes > maxDistBytes) {
+    const mb = (distBytes / (1024 * 1024)).toFixed(1)
+    const capMb = (maxDistBytes / (1024 * 1024)).toFixed(0)
+    throw new RangeError(
+      `SLA hollowing volume ${width}x${height}x${depth} requires ${mb} MiB per EDT buffer (limit ${capMb} MiB); aborting safely instead of exhausting memory`
+    )
+  }
+}
+
 /**
  * Exact CPU reference implementation of 3-pass separable bounded 3D EDT SLA hollowing + drain holes.
  * Matches the WGSL compute shaders using f32 arithmetic.
@@ -235,6 +249,9 @@ export function hollowMasksCpu(layers, options = {}) {
       layers: [],
       stats: { solidBefore: 0, solidAfter: 0, savedPct: 0 },
     }
+  }
+  if (hollowActive) {
+    assertHollowMemoryBudget(width, height, depth, options.maxDistBufferBytes ?? DEFAULT_MAX_DIST_BUFFER_BYTES)
   }
 
   const packed = packLayersToBits(layers, width, height, threshold)
@@ -711,6 +728,10 @@ export async function hollowSlaLayers({ layers, options, device = null, hollowGp
         },
       }
     } catch (err) {
+      // Never blindly fall back to CPU when the failure is a memory/buffer size limit (would OOM the tab).
+      if (err instanceof RangeError || /exceeds device limit|memory/i.test(String(err?.message ?? ''))) {
+        throw err
+      }
       const cpuRes = hollowMasksCpu(layers, options)
       let reason = 'WebGPU error'
       if (err && typeof err.message === 'string' && err.message.length > 0) {

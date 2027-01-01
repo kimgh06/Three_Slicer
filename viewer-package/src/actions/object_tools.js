@@ -216,13 +216,13 @@ export function makeObjectTools(deps) {
     if (usedGpu) engineLabel = `GPU, ${Math.round(totalGpuMs)} ms`
     if (pairs.length === 0) {
       clearError()
-      setSliceNotice(`No collisions among ${items.length} objects (${engineLabel})`)
+      setSliceNotice(`No Tri–AABB overlap candidates among ${items.length} objects (${engineLabel})`)
       return
     }
     const first = `${pairs[0][0]} ↔ ${pairs[0][1]}`
     let extra = ''
     if (pairs.length > 1) extra = ` (+${pairs.length - 1} more)`
-    setError(`Collision detected: ${first}${extra} (${engineLabel})`)
+    setError(`Overlap candidate (Tri–AABB): ${first}${extra} (${engineLabel})`)
   }
 
   // A new object from model-frame triangles, where those triangles already are.

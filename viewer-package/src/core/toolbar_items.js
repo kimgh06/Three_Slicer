@@ -38,7 +38,7 @@ export function objectTools(actions) {
     { sep: true, group: 'Layout' },
     { id: 'arrange', icon: arrangeIcon, label: 'Arrange', tip: 'Auto arrange — lay the plate\'s objects out on the bed without overlap', run: actions.arrange },
     { id: 'orient', icon: orientIcon, label: 'Orient', tip: 'Auto orient — rotate the selected object to the orientation needing the least support (GPU accelerated when WebGPU is available)', run: actions.orient },
-    { id: 'collide', icon: booleanIcon, label: 'Collisions', tip: 'Check collisions — test objects on this plate for triangle–box overlap on the GPU', run: actions.checkCollisions, disabled: () => actions.objectCount() < 2 },
+    { id: 'collide', icon: booleanIcon, label: 'Overlaps', tip: 'Check overlap candidates — broad-phase Triangle–AABB check between objects on this plate (GPU accelerated when available)', run: actions.checkCollisions, disabled: () => actions.objectCount() < 2 },
     { sep: true, group: 'Modify' },
     { id: 'cut', icon: cutIcon, label: 'Cut', tip: 'Cut — slice the selected object with a plane into two solid pieces', run: actions.cut, active: actions.toolActive?.('cut') },
     { id: 'boolean', icon: booleanIcon, label: 'Boolean', tip: 'Mesh boolean — union, difference or intersection of two selected objects', run: actions.boolean, active: actions.toolActive?.('boolean') },

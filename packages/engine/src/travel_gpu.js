@@ -1118,8 +1118,18 @@ function inspectGcodeSafety(lines) {
       return { ok: false, reason: 'arc moves (G2/G3) are not supported for G-code travel reordering', firstLayerLine }
     } else if (/^G91\b/i.test(code)) {
       return { ok: false, reason: 'relative XYZ (G91) is not supported for G-code travel reordering', firstLayerLine }
+    } else if (i >= firstLayerLine && /^G92\b/i.test(code)) {
+      return { ok: false, reason: 'coordinate reset (G92) inside layers is not supported for G-code travel reordering', firstLayerLine }
     } else if (i >= firstLayerLine && /^T\d+\b/i.test(code)) {
       return { ok: false, reason: 'tool changes inside layers are not supported for G-code travel reordering', firstLayerLine }
+    } else if (i >= firstLayerLine && MOVE_CMD_RE.test(code)) {
+      const m = MOVE_CMD_RE.exec(code)
+      const rest = m ? m[2] : ''
+      const hasX = /\bX[-+]?\d/i.test(rest)
+      const hasY = /\bY[-+]?\d/i.test(rest)
+      if ((hasX && !hasY) || (!hasX && hasY)) {
+        return { ok: false, reason: 'single-axis XY moves (modal omitted coordinate) are not supported for G-code travel reordering', firstLayerLine }
+      }
     }
   }
   if (!hasM83) {
@@ -1383,8 +1393,9 @@ function parseLayerGcodeItems(layerLines, cursorState) {
     // 3. XY travel move (G0 or non-extruding G1 with XY and no Z ramp)
     if (hasXY && !hasPosE && !hasNegE && move.z === null) {
       if (travelMove !== null) {
-        // Two consecutive XY travels: flush the earlier one as barrier
-        flushPrefixToBarrier()
+        // Two consecutive XY travels (e.g. obstacle detour): close the active group and flush as a barrier
+        // so the intermediate detour move is never reordered past.
+        closeGroupAndPrefix()
       }
       if (preTravel.length === 0) {
         cursorState.beforeTravelX = cursorState.x
