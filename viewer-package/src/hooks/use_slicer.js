@@ -325,18 +325,26 @@ export function useSlicer(deps) {
   }
   function recreateWorker() { try { workerRef.current?.terminate() } catch {} ; workerRef.current = null; getWorker() }
   // The selector worker, seen through the same interface a pool context has — so the ladder below runs on either.
-  const selectorCtx = { sliceOne, recreate: recreateWorker, readBack: (result, params) => readBackOn(workerRef.current, result, params) }
+  const selectorCtx = { sliceOne, recreate: recreateWorker, readBack: (result, params, opts) => readBackOn(workerRef.current, result, params, opts) }
   // The read-back a `deferPreview` slice left out (core/exported_preview.js), made by a worker once the run's last
   //  plate is cut: the finalized G-code goes back in and the preview layers and figures come out. A worker that
   //  cannot answer leaves the result with the kernel's own layers.
-  async function readBackOn(worker, result, params) {
+  async function readBackOn(worker, result, params, opts = null) {
     if (!result?.previewPending) return result
     const { previewPending, ...kept } = result
-    const answer = await request(worker, { cmd: 'readback', gcode: result.gcode, stats: result.stats, params }, { types: ['readback'] })
+    const payload = { cmd: 'readback', gcode: result.gcode, stats: result.stats, params }
+    if (opts?.packToolpath) {
+      payload.packToolpath = true
+      payload.lineWidth = opts.lineWidth
+      payload.cnc = !!opts.cnc
+    }
+    const answer = await request(worker, payload, { types: ['readback'] })
     if (!answer?.layers?.length) return kept
-    return { ...kept, layers: answer.layers, stats: answer.stats }
+    const next = { ...kept, layers: answer.layers, stats: answer.stats }
+    if (answer.toolpathPayload) next.toolpathPayload = answer.toolpathPayload
+    return next
   }
-  const readBack = (result, params, ctx = null) => (ctx ?? selectorCtx).readBack(result, params)
+  const readBack = (result, params, ctx = null, opts = null) => (ctx ?? selectorCtx).readBack(result, params, opts)
 
   // ---- Plate-parallel slicing: a worker of its own for one plate at a time (core/slice_pool.js sizes the pool) ----
   // The selector worker's state is spread over the hook (the brush, the SAB bands, the incremental cache) because it
@@ -451,7 +459,7 @@ export function useSlicer(deps) {
       }
     })
     ctx.recreate = () => { try { wk?.terminate() } catch {} ; wk = null; sab = null; loaded = false; spawn() }
-    ctx.readBack = (result, params) => readBackOn(wk, result, params)
+    ctx.readBack = (result, params, opts) => readBackOn(wk, result, params, opts)
     ctx.cancel = () => { if (sab?.cancel) { try { Atomics.store(sab.cancel, 0, 1) } catch { sab.cancel[0] = 1 } } }
     ctx.terminate = () => { settle()?.reject(new Error('canceled')); try { wk?.terminate() } catch {} ; wk = null; sab = null; poolRef.current.delete(ctx) }
     poolRef.current.add(ctx)

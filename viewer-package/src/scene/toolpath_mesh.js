@@ -3,12 +3,13 @@
 // Written from viewer/TOOLPATH_SPEC.md §4. THREE is PASSED IN, never imported — that is what guarantees the
 // consumer's own three.js instance is used, and it is why this module has no dependency of its own and can
 // be consumed from a page that already has three loaded.
-import { SEG_VS, SEG_FS, packJoin } from '../core/toolpath_shaders.js'
+import { SEG_VS, SEG_FS } from '../core/toolpath_shaders.js'
+import { packToolpathBuffers } from '../core/toolpath_pack.js'
 import { THEME } from '../core/theme.js'
 import { CNC_RAPID_COLOR, TOOL_COLOR, hexToRgb } from '../core/toolpath_palette.js'
 import { MAX_PAINT_EXTRUDERS } from '../core/viewer_defaults.js'
 import { FILAMENT_MATERIAL_PRESETS, packToolMaterialVec4 } from '../core/filament_materials.js'
-import { LOD_LEVELS, baseLayerTop, decimateLayers, typicalLayerHeight, projectedPixels, chooseLevel } from '../core/toolpath_lod.js'
+import { LOD_LEVELS, projectedPixels, chooseLevel } from '../core/toolpath_lod.js'
 import { moveCursor, topMoveLayer } from '../core/toolpath_segments.js'
 
 // The bead template: a four-corner ring at each end of the segment, so 8 vertices.
@@ -39,32 +40,11 @@ export const VERTEX_DATA = (() => {
  * endpoints of segment s. Height, width, orientation and colour are constant along a segment, so they come
  * from the first of the pair; the joined heading is per endpoint, so it is packed from both.
  */
-export function makeToolpath(THREE, data) {
-  const { nSeg, nV, position, hwa, travelPos, travelPrefix, layerCount, meta } = data
-
-  const iStart = new Float32Array(nSeg * 3)
-  const iEnd = new Float32Array(nSeg * 3)
-  const iHW = new Float32Array(nSeg * 2)
-  const iColor = new Float32Array(nSeg)
-  const iLayer = new Float32Array(nSeg)
-  const iJoin = new Float32Array(nSeg)
-  const iTool = new Float32Array(nSeg)
-  const vTool = meta?.vTool
-  let maxTool = 0
-
-  for (let s = 0; s < nSeg; s++) {
-    const a = (s * 2) * 4, b = (s * 2 + 1) * 4
-    iStart[s * 3] = position[a]; iStart[s * 3 + 1] = position[a + 1]; iStart[s * 3 + 2] = position[a + 2]
-    iEnd[s * 3] = position[b]; iEnd[s * 3 + 1] = position[b + 1]; iEnd[s * 3 + 2] = position[b + 2]
-    iHW[s * 2] = hwa[a]; iHW[s * 2 + 1] = hwa[a + 1]
-    iColor[s] = hwa[a + 3]                       // the feature-view colour, until setColors replaces it
-    iLayer[s] = meta.vLayer[s * 2]
-    iJoin[s] = packJoin(hwa[a + 2], hwa[b + 2])
-    let tool = 0
-    if (vTool) tool = vTool[s * 2]
-    iTool[s] = tool
-    if (tool > maxTool) maxTool = tool
-  }
+export function makeToolpath(THREE, data, prepacked = null) {
+  const { nSeg, nV, travelPos, travelPrefix, layerCount, meta } = data
+  let packed = prepacked
+  if (!packed) packed = packToolpathBuffers(data)
+  const { iStart, iEnd, iHW, iColor, iLayer, iJoin, iTool, maxTool, layerHeight, widest, lodLevels } = packed
 
   const geometry = new THREE.InstancedBufferGeometry()
   geometry.setAttribute('tpl', new THREE.BufferAttribute(TEMPLATE_TPL, 2))
@@ -115,21 +95,9 @@ export function makeToolpath(THREE, data) {
   // The coarse levels (core/toolpath_lod.js): one instanced mesh per k, children of `mesh` so a consumer that adds
   //  `mesh` to its scene has them too. They stay hidden until updateLod picks one; the full mesh then draws no
   //  instances (three.js skips a draw of 0 instances) rather than being hidden, which would hide its children.
-  const baseTop = baseLayerTop(meta.vType, meta.vLayer)
-  const levels = LOD_LEVELS.map((k) => {
-    const { source, layers } = decimateLayers(s => iLayer[s], nSeg, k, baseTop)
+  const levels = lodLevels.map((lv) => {
+    const { k, source, lStart, lEnd, lHW, lColor, lLayer, lJoin, lTool } = lv
     const n = source.length
-    const lStart = new Float32Array(n * 3), lEnd = new Float32Array(n * 3), lHW = new Float32Array(n * 2)
-    const lColor = new Float32Array(n), lLayer = new Float32Array(n), lJoin = new Float32Array(n)
-    const lTool = new Float32Array(n)
-    for (let j = 0; j < n; j++) {
-      const s = source[j], height = iHW[s * 2]
-      const drop = (layers[j] - 1) * height / 2    // the bead covers its group, so its centre moves down
-      lStart[j * 3] = iStart[s * 3]; lStart[j * 3 + 1] = iStart[s * 3 + 1]; lStart[j * 3 + 2] = iStart[s * 3 + 2] - drop
-      lEnd[j * 3] = iEnd[s * 3]; lEnd[j * 3 + 1] = iEnd[s * 3 + 1]; lEnd[j * 3 + 2] = iEnd[s * 3 + 2] - drop
-      lHW[j * 2] = height * layers[j]; lHW[j * 2 + 1] = iHW[s * 2 + 1]
-      lColor[j] = iColor[s]; lLayer[j] = iLayer[s]; lJoin[j] = iJoin[s]; lTool[j] = iTool[s]
-    }
     const levelGeometry = new THREE.InstancedBufferGeometry()
     levelGeometry.setAttribute('tpl', geometry.attributes.tpl)
     levelGeometry.setIndex(geometry.index)
@@ -156,15 +124,12 @@ export function makeToolpath(THREE, data) {
     geometry.instanceCount = 0
     if (k === 1) geometry.instanceCount = nSeg
   }
-  const layerHeight = typicalLayerHeight(s => iHW[s * 2], nSeg)
   const localBox = data.bbox && new THREE.Box3(new THREE.Vector3(...data.bbox.min), new THREE.Vector3(...data.bbox.max))
   // A plate off screen is skipped by three's own frustum test. An instanced geometry's bounds would come from its bead
   //  template, a few millimetres wide, so the plate's segment box is given instead, grown by the widest bead. Drawing
   //  every plate cost 16.0 ms a frame zoomed onto one of 28 (Hylian Shield, M5 Pro, DPR 2); skipping the other 27, 1.4 ms.
   if (localBox) {
     const bounds = localBox.getBoundingSphere(new THREE.Sphere())
-    let widest = 0
-    for (let s = 0; s < nSeg; s++) widest = Math.max(widest, iHW[s * 2], iHW[s * 2 + 1])
     bounds.radius += widest * LOD_LEVELS[LOD_LEVELS.length - 1]   // a coarse bead stands for its whole group of layers
     for (const drawn of [mesh, ...levels.map(entry => entry.mesh)]) {
       drawn.geometry.boundingSphere = bounds
@@ -200,11 +165,18 @@ export function makeToolpath(THREE, data) {
     const l = Math.max(0, Math.min(lo | 0, top))
     const h = Math.max(l, Math.min(hi | 0, top))
     shownLo = l; shownHi = h
-    if (level === 1) geometry.instanceCount = nSeg   // a move cut (setMoveRange) ends with the range it was made in
     material.uniforms.uLayerLo.value = l
     material.uniforms.uLayerHi.value = h
     fullRange = l === 0 && h === top
     if (!fullRange) showLevel(1)
+    // Cut hidden upper layers from instance submission; full range draws all nSeg.
+    if (level === 1) {
+      let upperCount = nSeg
+      if (data.layerSegPrefix && h + 1 < data.layerSegPrefix.length) {
+        upperCount = data.layerSegPrefix[h + 1]
+      }
+      geometry.instanceCount = upperCount
+    }
     // Travels ARE stored in layer order, so a draw range is exact here and costs nothing — no need to pay
     //  for a second shader just to hide them.
     const from = travelPrefix[l] * 2

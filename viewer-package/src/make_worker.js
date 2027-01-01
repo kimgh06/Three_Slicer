@@ -24,3 +24,8 @@ export function makeSlaSliceWorker() {
 export function makeSl1EncodeWorker() {
   return new Worker(new URL('./sl1_encode.worker.js', import.meta.url), { type: 'module' })
 }
+
+// Toolpath GPU/LOD buffer builder — converts parsed plate layers into packed instanced attributes in parallel.
+export function makeToolpathBuildWorker() {
+  return new Worker(new URL('./toolpath_build.worker.js', import.meta.url), { type: 'module' })
+}

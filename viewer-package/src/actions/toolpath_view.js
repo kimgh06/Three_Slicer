@@ -2,9 +2,12 @@ import { log } from '../core/log.js'
 import { slaPreviewPayload } from '../core/sla_preview.js'
 import * as THREE from 'three'
 import { settingRaw, schemaDefault } from 'three-slicer-viewer/settings'
-import { buildSegmentData, roleRatios } from 'three-slicer-viewer'
+import { roleRatios } from 'three-slicer-viewer'
 import { makeToolpath } from 'three-slicer-viewer'
 import { computeSegmentColors } from 'three-slicer-viewer'
+import { buildToolpathPayload } from '../core/toolpath_pack.js'
+import { runToolpathPool } from '../core/toolpath_pool.js'
+import { makeToolpathBuildWorker } from '../make_worker.js'
 import { ROLE } from '../core/toolpath_encoding.js'
 import { resultToolColors } from '../core/gcode_parse.js'
 import { projectedPixels } from '../core/toolpath_lod.js'
@@ -17,6 +20,9 @@ import { createToolpathImpostor } from '../scene/impostor_toolpath.js'
 // The component keeps owning the refs/state; this factory only receives what it uses and is rebuilt each
 //  render so the values it closes over (settings) stay fresh.
 const legendOf = (cc) => ({ min: cc.min, max: cc.max, label: cc.label, unit: cc.unit, cont: cc.cont })
+
+let activeEnsureRound = 0
+let activeEnsurePool = null
 
 export function makeToolpathView(deps) {
   const {
@@ -35,21 +41,28 @@ export function makeToolpathView(deps) {
     delete plateTpRef.current[idx]
     if (toolpathRef.current === e.ctl) { toolpathRef.current = null; segDataRef.current = null }
   }
+  function cancelPendingToolpaths() {
+    activeEnsureRound += 1
+    if (activeEnsurePool) {
+      activeEnsurePool.cancel()
+      activeEnsurePool = null
+    }
+  }
   function clearToolpaths() {
+    cancelPendingToolpaths()
     for (const k of Object.keys(plateTpRef.current)) disposePlateToolpath(Number(k))
     apiRef.current?.clearSlaStatics?.()
     toolpathRef.current = null; segDataRef.current = null
   }
-  // (Re)builds the real toolpath for plate idx — the subgroup carries its own offset, so it shows alongside other plates.
-  function buildPlateToolpath(idx, layers) {
+  function mountPlateToolpath(idx, layers, payload) {
     const { toolpathGroup } = three.current
     if (!toolpathGroup) return null
     disposePlateToolpath(idx)
-    if (!layers || !layers.length) return null
+    if (!layers || !layers.length || !payload?.seg || !payload?.packed) return null
+    const { seg, packed } = payload
     const isCnc = !!plateResultsRef.current[idx]?.cnc
-    const seg = buildSegmentData(layers, lineWidthRef.current, { cnc: isCnc })
     if (import.meta.env?.DEV && seg.hasNaN) log.error('[toolpath] non-finite vertex data')   // dev regression detection
-    const ctl = makeToolpath(THREE, seg)
+    const ctl = makeToolpath(THREE, seg, packed)
     const off = plateOffsetsRef.current[idx] || { offX: 0, offZ: 0 }
     const group = new THREE.Group()
     group.rotation.x = -Math.PI / 2
@@ -99,44 +112,87 @@ export function makeToolpathView(deps) {
     plateTpRef.current[idx] = entry
     return entry
   }
+  // (Re)builds the real toolpath for plate idx — the subgroup carries its own offset, so it shows alongside other plates.
+  function buildPlateToolpath(idx, layers) {
+    const { toolpathGroup } = three.current
+    if (!toolpathGroup || !layers || !layers.length) {
+      disposePlateToolpath(idx)
+      return null
+    }
+    const isCnc = !!plateResultsRef.current[idx]?.cnc
+    const cachedResult = plateResultsRef.current[idx]
+    let payload = null
+    if (cachedResult && cachedResult.layers === layers && cachedResult.toolpathPayload) {
+      payload = cachedResult.toolpathPayload
+      delete cachedResult.toolpathPayload
+    } else {
+      payload = buildToolpathPayload(layers, lineWidthRef.current, { cnc: isCnc })
+    }
+    return mountPlateToolpath(idx, layers, payload)
+  }
   // Ensures a real toolpath exists for every cached plate result — so all plates can be inspected after slice-all.
   //  If the source layer reference changed (re-slice), the stale object is rebuilt.
-  // One plate per task, so the page stays responsive between plates; the focused plate's own toolpath is built by
-  //  showPlateResult before this gets to it. A later call starts over from the results as they are then.
-  //  Not while the other plates slice: built as each plate's result landed, the toolpaths were ~9.5 s of main-thread
-  //  work inside a run that already keeps every core busy (measured on a 28-plate project, 8 cores: slice-all
-  //  21.4 -> 19.8-20.0 s with no preview work in the run), and built in one go after the run they held the main thread
-  //  for ~7 s.
-  let ensureRound = 0
+  //  The focused plate is built synchronously by showPlateResult; the remaining plates build their TypedArrays and
+  //  LOD buffers in parallel across a worker pool (toolpath_build.worker.js) and transfer the outputs back zero-copy,
+  //  keeping only the lightweight Three.js attribute wrapping and scene attach on the main thread.
   function ensurePlateToolpaths() {
-    ensureRound += 1
-    const round = ensureRound
-    const waiting = []
+    cancelPendingToolpaths()
+    const round = activeEnsureRound
+    const jobs = []
     for (const key of Object.keys(plateResultsRef.current)) {
+      const idx = Number(key)
+      const r = plateResultsRef.current[idx]
+      if (!r || r.error || !r.layers || !r.layers.length) continue
       // A resin plate's static preview is set now: showPlateResult takes the focused one back off right after this.
-      if (plateResultsRef.current[key]?.stats?.sla) ensurePlateToolpath(Number(key))
-      else waiting.push(Number(key))
+      if (r.stats?.sla) {
+        disposePlateToolpath(idx)
+        apiRef.current?.setSlaStatic?.(idx, slaPreviewPayload(r, plateOffsetsRef.current[idx]))
+        continue
+      }
+      const e = plateTpRef.current[idx]
+      if (e && e.layers === r.layers) continue
+      if (r.toolpathPayload) {
+        const prebuilt = r.toolpathPayload
+        delete r.toolpathPayload
+        mountPlateToolpath(idx, r.layers, prebuilt)
+        continue
+      }
+      jobs.push({
+        key: idx,
+        layers: r.layers,
+        defaultLineWidth: lineWidthRef.current,
+        opts: { cnc: !!r.cnc },
+      })
     }
-    const buildNext = () => {
-      if (round !== ensureRound || !waiting.length) return
-      ensurePlateToolpath(waiting.shift())
-      if (waiting.length) setTimeout(buildNext)
+    if (!jobs.length) return
+    let cores = 0
+    if (typeof navigator !== 'undefined' && Number.isFinite(navigator.hardwareConcurrency)) {
+      cores = navigator.hardwareConcurrency
     }
-    if (waiting.length) setTimeout(buildNext)
-  }
-  function ensurePlateToolpath(idx) {
-    const r = plateResultsRef.current[idx]
-    if (!r || r.error || !r.layers || !r.layers.length) return
-    // A resin result previews as solid meshes, not as outline toolpaths — and if this plate's PREVIOUS result
-    //  was FFF, its toolpath entry is still in the scene and must go, or the two render together. Every resin
-    //  plate gets a static (unclipped) preview here; showPlateResult swaps the focused one for the clipped slot.
-    if (r.stats?.sla) {
-      disposePlateToolpath(idx)
-      apiRef.current?.setSlaStatic?.(idx, slaPreviewPayload(r, plateOffsetsRef.current[idx]))
-      return
-    }
-    const e = plateTpRef.current[idx]
-    if (!e || e.layers !== r.layers) buildPlateToolpath(idx, r.layers)
+    const pool = runToolpathPool(jobs, {
+      makeWorker: makeToolpathBuildWorker,
+      cores,
+      onResult: (job, payload) => {
+        if (round !== activeEnsureRound) return
+        const current = plateResultsRef.current[job.key]
+        if (!current || current.error || current.layers !== job.layers) return
+        const existing = plateTpRef.current[job.key]
+        if (existing && existing.layers === job.layers) return
+        mountPlateToolpath(job.key, job.layers, payload)
+      },
+      onError: (job, err) => {
+        if (round !== activeEnsureRound) return
+        log.warn(`[toolpath-pool] plate ${job.key + 1} worker failed (${err?.message || err}) — falling back to main thread`)
+        const current = plateResultsRef.current[job.key]
+        if (current && !current.error && current.layers === job.layers) {
+          buildPlateToolpath(job.key, job.layers)
+        }
+      },
+    })
+    activeEnsurePool = pool
+    pool.done.finally(() => {
+      if (activeEnsurePool === pool) activeEnsurePool = null
+    })
   }
   // The CPU builds no geometry — buildSegmentData only prepares the texture stream -> makeToolpath creates the instanced mesh.
   //  Even 1.77M+ segments render in one go with O(1) geometry (a 24-vertex template) + O(n) textures (no chunking or fallback needed).

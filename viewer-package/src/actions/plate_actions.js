@@ -580,7 +580,8 @@ export function makePlateActions(deps) {
         const work = async (ctx) => {
           for (let job = jobs.shift(); job; job = jobs.shift()) {
             const held = plateResultsRef.current[job.plate]
-            const shown = await readBack(held, job.params, ctx)
+            const lw = deriveKernelParams(effectiveSettings(settings, plateSettings, job.plate)).line_width
+            const shown = await readBack(held, job.params, ctx, { packToolpath: true, lineWidth: lw, cnc: !!held?.cnc })
             if (plateResultsRef.current[job.plate] === held) plateResultsRef.current[job.plate] = shown
             announceSlice(job.plate, plateResultsRef.current[job.plate])
           }

@@ -20,6 +20,7 @@ export default defineConfig({
         model_loaders: 'src/scene/model_loaders.js', components: 'src/components/SettingsPanel.jsx',
         'parse_3mf.worker': 'src/parse_3mf.worker.js', 'sla_reconstruct.worker': 'src/sla_reconstruct.worker.js',
         'sla_slice.worker': 'src/sla_slice.worker.js', 'sl1_encode.worker': 'src/sl1_encode.worker.js',
+        'toolpath_build.worker': 'src/toolpath_build.worker.js',
       },
       formats: ['es'],
     },

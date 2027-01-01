@@ -170,7 +170,6 @@ export function createToolpathImpostor(THREE, opts) {
     renderer.getViewport(prevViewport)
     renderer.getScissor(prevScissor)
     const prevScissorTest = renderer.getScissorTest()
-    const prevPixelRatio = renderer.getPixelRatio()
 
     // Temporarily render the coarsest LOD mesh into our private bakeScene without disturbing scene state.
     const drawable = pickBakeDrawable()
@@ -192,8 +191,7 @@ export function createToolpathImpostor(THREE, opts) {
     drawable.rotation.set(-Math.PI / 2, 0, 0)
     drawable.position.set(-center.x, -center.z, center.y)
 
-    // RenderTarget coordinates are in exact texels (not CSS pixels); force pixelRatio = 1 while baking.
-    renderer.setPixelRatio(1)
+    // RenderTarget coordinates are in exact texels — bind rt before viewport/scissor without resizing the main canvas.
     renderer.setRenderTarget(rt)
     renderer.setScissorTest(true)
     if (bakedViews === 0) {
@@ -237,11 +235,10 @@ export function createToolpathImpostor(THREE, opts) {
     if (origParent) origParent.add(drawable)
     else bakePivot.remove(drawable)
 
-    renderer.setPixelRatio(prevPixelRatio)
+    renderer.setRenderTarget(prevTarget)
     renderer.setScissorTest(prevScissorTest)
     renderer.setViewport(prevViewport)
     renderer.setScissor(prevScissor)
-    renderer.setRenderTarget(prevTarget)
     renderer.setClearColor(prevClearColor, prevClearAlpha)
 
     if (bakedViews >= totalViews) {
