@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.2 — 2027-01-01
+
+### Added
+
+- **WebGPU Compute Acceleration Suite & UI Integration (#91)**:
+  - Added GPU compute modules for CNC drop-cutter heightfields (`cnc_dropcutter_gpu.js`), infill (`infill_gpu.js`), JFA+1 offsets (`offset_gpu.js`), travel optimization (`travel_gpu.js` + WASM `travel_phase.cpp`), CNC stock simulation (`cnc_stock_sim_gpu.js`), collision detection (`collision_gpu.js`), auto-orientation (`orient_gpu.js`), and SLA hollowing (`sla_hollow_gpu.js`).
+  - Integrated GPU controls and diagnostics in `SliceBar`, `CncSimBar`, `ResinCard`, `StatsCard`, and `use_cnc_viewport.js`.
+- **Parallel Toolpath Packing & Preview Build Pipeline**:
+  - Added zero-dependency direct packer (`core/toolpath_pack.js`) that writes `iStart`/`iEnd`/`iHW`/`iColor`/`iLayer`/`iJoin`/`iTool` and chunk-copied LOD levels directly without allocating/copying redundant `position`/`hwa`/`segIndex` buffers (1M segments: 103.0 ms → 62.4 ms, 1.65× faster).
+  - Added `toolpath_build.worker.js` and `core/toolpath_pool.js` to parallelize multi-plate toolpath builds with zero-copy Transferables and main-thread fallback.
+  - Integrated optional `packToolpath` directly into `slicer.worker.js` `readback` so slice-all skips `layers` structured-clone copies and extra worker spawns (`Hylian+Shield.3mf` 28 plates, 15 workers: G-code 10.5s + `finishPreviews` 1.3s + `showPlateResult` 0.16s).
+
+### Changed & Fixed
+
+- Enabled `powerPreference: 'high-performance'` on `WebGLRenderer` and added dynamic DPR scaling (`scene/dynamic_dpr.js`) during Preview camera orbit/zoom.
+- Trimmed `geometry.instanceCount` by `layerSegPrefix[hi + 1]` in `setLayerRange` so hidden upper layers are excluded from vertex shader submission.
+- Removed `renderer.setPixelRatio(1)` resize churn during `impostor_toolpath.js` baking by binding `rt` before viewport/scissor updates.
+
 ## 0.5.1 — 2026-12-26
 
 ### Added
