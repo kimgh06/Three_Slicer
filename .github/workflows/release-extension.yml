@@ -15,16 +15,8 @@ permissions:
   contents: read
 
 jobs:
-  build-and-release:
+  build:
     runs-on: ubuntu-latest
-    env:
-      EXTENSION_ID: maniffhfpihfcoadbicplldbhohjmfko
-      CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
-      CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
-      CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-      CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
-      AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
-      AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -47,17 +39,41 @@ jobs:
       - name: Pack Firefox extension
         run: npm --workspace=three-slicer-extension run pack:firefox
 
-      - name: Upload packed artifacts
+      - name: Upload Chrome artifact
         uses: actions/upload-artifact@v4
         with:
-          name: three-slicer-extensions-${{ github.ref_name }}
+          name: three-slicer-chrome-${{ github.ref_name }}
           path: |
             web/extension/three-slicer-extension-*.zip
+            !web/extension/three-slicer-extension-*-firefox.zip
           if-no-files-found: error
+
+      - name: Upload Firefox artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: three-slicer-firefox-${{ github.ref_name }}
+          path: web/extension/dist-firefox
+          if-no-files-found: error
+
+  publish-chrome:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || inputs.publish == true
+    env:
+      EXTENSION_ID: maniffhfpihfcoadbicplldbhohjmfko
+      CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+      CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+      CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+      CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+    steps:
+      - name: Download Chrome artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: three-slicer-chrome-${{ github.ref_name }}
+          path: chrome-pkg
 
       - name: Publish to Chrome Web Store
         if: >-
-          (github.event_name == 'push' || inputs.publish == true) &&
           env.CWS_CLIENT_ID != '' &&
           env.CWS_CLIENT_SECRET != '' &&
           env.CWS_REFRESH_TOKEN != '' &&
@@ -67,7 +83,7 @@ jobs:
           CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
         run: |
-          CHROME_ZIP=$(ls web/extension/three-slicer-extension-*.zip | grep -v -- '-firefox\.zip$' | sort -V | tail -n 1)
+          CHROME_ZIP=$(ls chrome-pkg/three-slicer-extension-*.zip | sort -V | tail -n 1)
           echo "Publishing Chrome zip: $CHROME_ZIP"
           npx --yes chrome-webstore-upload-cli upload \
             --source "$CHROME_ZIP" \
@@ -75,17 +91,29 @@ jobs:
             --publisher-id "$CWS_PUBLISHER_ID" \
             --auto-publish
 
+  publish-firefox:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || inputs.publish == true
+    env:
+      AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+      AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+    steps:
+      - name: Download Firefox artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: three-slicer-firefox-${{ github.ref_name }}
+          path: dist-firefox
+
       - name: Submit to Firefox AMO
         if: >-
-          !cancelled() &&
-          (github.event_name == 'push' || inputs.publish == true) &&
           env.AMO_JWT_ISSUER != '' &&
           env.AMO_JWT_SECRET != ''
         run: |
-          echo "Submitting Firefox extension from web/extension/dist-firefox"
+          echo "Submitting Firefox extension from dist-firefox"
           npx --yes web-ext sign \
-            --source-dir web/extension/dist-firefox \
+            --source-dir dist-firefox \
             --channel listed \
             --api-key "$AMO_JWT_ISSUER" \
             --api-secret "$AMO_JWT_SECRET" \
-            --artifacts-dir web/extension/amo-artifacts
+            --artifacts-dir amo-artifacts
