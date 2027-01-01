@@ -409,8 +409,13 @@ export function makePlateActions(deps) {
       //  not a schema key). At aa>1 the GPU MSAA rasterizer takes the masks when a device exists
       //  (measured 11.8x at 1440x2560, 13.8x on a 12K display vs CPU supersampling); the CPU
       //  supersample path is the always-available reference (test_sl1_gpu.mjs pins the parity).
-      const aa = Math.max(1, settings?.sla_antialias | 0 || 1)
-      const gpuDevice = aa > 1 ? await acquireGpuDevice() : null
+      const plateEff = effectiveSettings(settings, plateSettings, idx)
+      const aa = Math.max(1, plateEff?.sla_antialias | 0 || 1)
+      const hollowOn = plateEff?.gpu_sla_hollow === true
+      let gpuDevice = null
+      if (aa > 1 || hollowOn) {
+        gpuDevice = await acquireGpuDevice()
+      }
       // Two GPU raster backends, tried in fidelity order. PARITY slices the mesh itself (a stencil
       //  count signed by facing per layer plane, NonZero — immune to whatever contour stitching
       //  drops), and needs the merged STL the SLA slice kept for the scene sidecar. It agrees with
@@ -418,28 +423,41 @@ export function makePlateActions(deps) {
       //  facets flipped lit 6400 px where the slice holds 256), so any other mesh — and a result
       //  without modelSTL — takes the contour MSAA raster of the kernel's own contours.
       let gpuRaster = null
-      if (gpuDevice && r.modelSTL && meshWindingConsistent(new Uint8Array(r.modelSTL))) {
+      if (aa > 1 && gpuDevice && r.modelSTL && meshWindingConsistent(new Uint8Array(r.modelSTL))) {
         const parity = makeSl1ParityGpu(gpuDevice)
         if (parity.prepare(new Uint8Array(r.modelSTL))) {
           const lh = r.stats.layer_height || 0.05
           gpuRaster = (paths, t, aa2, layer) => parity.rasterize(layer.z - lh / 2, t, aa2)
         }
       }
-      if (gpuDevice && !gpuRaster) gpuRaster = makeSl1GpuRaster(gpuDevice).rasterize
+      if (aa > 1 && gpuDevice && !gpuRaster) gpuRaster = makeSl1GpuRaster(gpuDevice).rasterize
+      let hollow = null
+      if (hollowOn) {
+        const rawWall = Number(plateEff?.gpu_sla_wall_mm)
+        let wallThicknessMm = 2.0
+        if (Number.isFinite(rawWall) && rawWall > 0) wallThicknessMm = rawWall
+        hollow = { wallThicknessMm, device: gpuDevice }
+      }
+      let encodeWorker = makeSl1EncodeWorker
+      if (gpuRaster || hollow) encodeWorker = null
+      let sceneData = null
+      if (r.modelSTL) {
+        sceneData = {
+          modelSTL: r.modelSTL, supportMesh: r.support_mesh, padMesh: r.pad_mesh,
+          lift: (r.stats.lift_layers ?? r.stats.elevation_layers ?? 0) * (r.stats.layer_height || 0.05),
+        }
+      }
       const bytes = await makeSL1({
         layers: r.layers, params: r.slaParams ?? {}, stats: r.stats,
         jobName: `plate_${idx + 1}`, timestamp: new Date().toISOString(),
-        aa, gpuRaster,
+        aa, gpuRaster, hollow,
         // The worker pool rasterizes on the CPU; at aa>1 with a GPU the sequential gpuRaster path
         //  is faster than 8 CPU workers supersampling, so the pool stands down.
-        makeWorker: gpuRaster ? null : makeSl1EncodeWorker,
+        makeWorker: encodeWorker,
         workerCount: SL1_TUNE('sl1Encode', Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 6) - 2))),
         // The scene sidecar: what the preview is showing right now, so a reimport gets the ORIGINAL surface
         //  back instead of a voxel reconstruction of it.
-        scene: r.modelSTL ? {
-          modelSTL: r.modelSTL, supportMesh: r.support_mesh, padMesh: r.pad_mesh,
-          lift: (r.stats.lift_layers ?? r.stats.elevation_layers ?? 0) * (r.stats.layer_height || 0.05),
-        } : null,
+        scene: sceneData,
         onProgress: (done, total) => setExporting?.(`Building SL1… ${Math.round(done / total * 100)}%`),
       })
       // Rasterizing a thousand masks takes ~12s and a browser's user activation lapses after ~5, so a download

@@ -873,7 +873,7 @@ export default function Viewport({
               <SliceBar autoSlice={autoSlice} onAutoSlice={setAutoSlice} slicing={slicing} progress={progress} sliceRate={sliceRate} kernelLoad={kernelLoad}
                 plateCount={plateCount} selectedPlate={selectedPlate} sliceMenuOpen={sliceMenu}
                 plateRun={plateRun} workers={Number(settings?.slice_workers) || 0} autoWorkers={autoWorkers} maxWorkers={cores} memoryWorkers={memoryWorkers}
-                onSetting={(key, value) => setSettings?.(prev => ({ ...prev, [key]: value }))} gpuSetting={settings?.gpu_acceleration}
+                onSetting={(key, value) => setSettings?.(prev => ({ ...prev, [key]: value }))} gpuSetting={settings?.gpu_acceleration} gpuOffsetSetting={settings?.gpu_offset}
                 onSliceMenu={() => setSliceMenu(v => !v)} slicedPlateCount={slicedPlateCount}
                 canSlice={canSlice} onSlice={onSlice} onCancel={cancelSlice}
                 gcodeReady={!!gcodeResult} onExportGcode={() => exportPlainGcode(gcodeResult)}

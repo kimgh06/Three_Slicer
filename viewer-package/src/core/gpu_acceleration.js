@@ -44,6 +44,11 @@ export function supportEngineText(support) {
   return `Tree support on the CPU (${support.reason ?? 'GPU not used'})`
 }
 
+/** Whether the opt-in GPU JFA offset/Voronoi pass is enabled in the settings map (false by default). */
+export function gpuOffsetEnabled(settings) {
+  return settings?.gpu_offset === true
+}
+
 /** One line for the stats card from a result's `contour` (kernel_stats.js), or null when the GPU was not asked for. */
 export function contourEngineText(contour) {
   if (!contour) return null
@@ -53,4 +58,36 @@ export function contourEngineText(contour) {
   if (contour.front === 'gpu') text = 'Contours cut and unioned on the GPU'
   if (contour.fallbackLayers > 0) return `${text}, ${contour.fallbackLayers} layers on the CPU`
   return text
+}
+
+/** One line for the stats card from a result's `travel` (kernel_stats.js), or null when travel optimization did not run. */
+export function travelEngineText(travel) {
+  if (!travel) return null
+  let pct = 0
+  if (Number.isFinite(travel.savedPct)) pct = travel.savedPct
+  if (travel.engine === 'gpu') {
+    if (pct > 0.05) return `Travel optimized on the GPU (-${pct.toFixed(1)}%)`
+    return 'Travel optimized on the GPU'
+  }
+  return `Travel on the CPU (${travel.reason ?? 'GPU not used'})`
+}
+
+/** One line for the stats card from a result's `offset` (kernel_stats.js), or null when the opt-in JFA pass did not run. */
+export function offsetEngineText(offset) {
+  if (!offset) return null
+  if (offset.engine === 'gpu') {
+    if (Number.isFinite(offset.gpuMs)) return `JFA offset/Voronoi on the GPU (${Math.round(offset.gpuMs)} ms)`
+    return 'JFA offset/Voronoi on the GPU'
+  }
+  return `JFA offset/Voronoi on the CPU (${offset.reason ?? 'GPU not used'})`
+}
+
+/** One line for the stats card from a result's `dropCutter` (kernel_stats.js), or null when CNC GPU drop-cutter did not run. */
+export function dropCutterEngineText(dropCutter) {
+  if (!dropCutter) return null
+  if (dropCutter.engine === 'gpu') {
+    if (Number.isFinite(dropCutter.gpuMs)) return `3D Drop-Cutter heightfield on the GPU (${Math.round(dropCutter.gpuMs)} ms)`
+    return '3D Drop-Cutter heightfield on the GPU'
+  }
+  return `3D Drop-Cutter heightfield on the CPU (${dropCutter.reason ?? 'GPU not used'})`
 }

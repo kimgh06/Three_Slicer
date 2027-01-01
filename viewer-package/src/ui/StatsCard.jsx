@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { DEFAULT_FILAMENT_COLORS } from '../core/viewer_defaults.js'
-import { contourEngineText, supportEngineText } from '../core/gpu_acceleration.js'
+import { contourEngineText, supportEngineText, travelEngineText, offsetEngineText, dropCutterEngineText } from '../core/gpu_acceleration.js'
 import { cncDiagnosticHint } from 'three-slicer-viewer/settings'
 
 export const hms = (seconds) => {
@@ -35,6 +35,7 @@ export default function StatsCard({ stats, overBed, overBedText, overBedModel = 
     return (
       <>
         <div><b>{stats.operations ?? stats.layers ?? 0}</b> operations · <b>{stats.segments ?? stats.path_segments ?? 0}</b> segments</div>
+        {dropCutterEngineText(stats.dropCutter) && <div data-testid="cnc-dropcutter-engine">{dropCutterEngineText(stats.dropCutter)}</div>}
         <div data-testid="cnc-cut-length">Cut <b>{(stats.cut_length_mm ?? 0).toFixed(1)}</b> mm</div>
         {Number.isFinite(stats.rapid_length_mm) && (
           <div data-testid="cnc-rapid-length">Rapid <b>{stats.rapid_length_mm.toFixed(1)}</b> mm</div>
@@ -107,6 +108,8 @@ export default function StatsCard({ stats, overBed, overBedText, overBedModel = 
       </div>
       {contourEngineText(stats.contour) && <div data-testid="contour-engine">{contourEngineText(stats.contour)}</div>}
       {supportEngineText(stats.support) && <div data-testid="support-engine">{supportEngineText(stats.support)}</div>}
+      {travelEngineText(stats.travel) && <div data-testid="travel-engine">{travelEngineText(stats.travel)}</div>}
+      {offsetEngineText(stats.offset) && <div data-testid="offset-engine">{offsetEngineText(stats.offset)}</div>}
       {stats.sla && <div data-testid="resin-total">Resin <b>{(stats.resinMl ?? 0).toFixed(1)}</b> ml</div>}
       {!stats.sla && <div>Filament <b>{stats.filament.toFixed(1)}</b> mm</div>}
       {showBreakdown && (

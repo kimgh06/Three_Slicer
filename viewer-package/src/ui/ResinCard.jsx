@@ -44,6 +44,19 @@ export default function ResinCard({ catalog, settings: globalSettings, setSettin
     const vals = resinSettingsFor(name)
     if (vals) setSettings(s => ({ ...s, ...vals }), plateScope ? Object.keys(vals) : undefined)   // a pick is written whole in plate scope
   }
+  const gpuHollow = settings?.gpu_sla_hollow === true
+  const rawWall = Number(settings?.gpu_sla_wall_mm)
+  let gpuWallMm = 2.0
+  if (Number.isFinite(rawWall) && rawWall >= 0.5 && rawWall <= 10) {
+    gpuWallMm = rawWall
+  }
+  const writeWall = (e) => {
+    const v = parseFloat(e.target.value)
+    if (Number.isFinite(v)) {
+      const clamped = Math.min(10, Math.max(0.5, v))
+      setSettings(s => ({ ...s, gpu_sla_wall_mm: clamped }))
+    }
+  }
   return (
     <Section title="Resin" testId="resin-card"
       scope={plateCount > 1 && setSettingsScope && (
@@ -84,6 +97,18 @@ export default function ResinCard({ catalog, settings: globalSettings, setSettin
         <input type="checkbox" checked={p.pad_enable} onChange={writeBool('pad_enable')} data-testid="resin-pad" />
       </Field>
       {p.supports_enable && row('support_object_elevation', p.support_object_elevation, 'mm', 'Elevation', 0.5)}
+      <Field label="GPU Hollowing" as="label" title="Hollow the exported SL1 volume using 3D SDF distance transform on WebGPU (with CPU fallback)">
+        <input type="checkbox" checked={gpuHollow} onChange={writeBool('gpu_sla_hollow')} data-testid="sla-gpu-hollow" />
+      </Field>
+      {gpuHollow && (
+        <Field label="Wall thickness">
+          <span className="sc-bed">
+            <input type="number" min="0.5" max="10" step="0.5" key={`gpu_sla_wall_mm${gpuWallMm}`} defaultValue={gpuWallMm}
+              onBlur={writeWall} onKeyDown={blurOnEnter} data-testid="sla-gpu-wall" />
+            mm
+          </span>
+        </Field>
+      )}
       {stats?.sla && (
         <Field label="Resin" data-testid="resin-used"><b>{(stats.resinMl ?? 0).toFixed(1)} ml</b></Field>
       )}

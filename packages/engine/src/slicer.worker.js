@@ -23,6 +23,10 @@ import { acquireContourDevice, makeContourGpu } from './contour_gpu.js'
 import { kernelHasContourPhase, sliceWithContourGpu } from './contour_slice.js'
 import { makeSupportGpu } from './support_gpu.js'
 import { kernelHasSupportPhase, sliceWithSupportGpu, slicesOrganicSupport } from './support_slice.js'
+import { makeTravelGpu, optimizeToolpathTravel, optimizeGcodeTravel } from './travel_gpu.js'
+import { makeOffsetGpu, generateOffsets } from './offset_gpu.js'
+import { makeCncDropCutterGpu, generateCncHeightfield } from './cnc_dropcutter_gpu.js'
+import { parseBinarySTL } from './sla_core.js'
 import { FILL_TOOLS } from 'three-slicer-viewer/paint'
 import { asExported, finalizedExport, hasReadBack, readBack } from 'three-slicer-viewer/gcode'
 import { KERNEL_WASM_BYTES } from './kernel_wasm_bytes.js'
@@ -112,9 +116,19 @@ let modPromise = null
 let gpuDevicePromise = null
 let contourGpuPromise = null
 let supportGpuPromise = null
+let travelGpuPromise = null
+let offsetGpuPromise = null
+let cncDropCutterGpuPromise = null
 let gpuReason = null
 let gpuAbsent = false
-const forgetGpu = () => { gpuDevicePromise = null; contourGpuPromise = null; supportGpuPromise = null }
+const forgetGpu = () => {
+  gpuDevicePromise = null
+  contourGpuPromise = null
+  supportGpuPromise = null
+  travelGpuPromise = null
+  offsetGpuPromise = null
+  cncDropCutterGpuPromise = null
+}
 const gpuFailed = (error) => {
   say('warn', '[slicer.worker] GPU unavailable:', error)
   gpuReason = `no WebGPU device: ${error?.message ?? error}`
@@ -135,6 +149,18 @@ const contourGpuOf = () => {
 const supportGpuOf = () => {
   supportGpuPromise ??= gpuDeviceOf().then(device => device && makeSupportGpu(device)).catch(gpuFailed)
   return supportGpuPromise
+}
+const travelGpuOf = () => {
+  travelGpuPromise ??= gpuDeviceOf().then(device => device && makeTravelGpu(device)).catch(gpuFailed)
+  return travelGpuPromise
+}
+const offsetGpuOf = () => {
+  offsetGpuPromise ??= gpuDeviceOf().then(device => device && makeOffsetGpu(device)).catch(gpuFailed)
+  return offsetGpuPromise
+}
+const cncDropCutterGpuOf = () => {
+  cncDropCutterGpuPromise ??= gpuDeviceOf().then(device => device && makeCncDropCutterGpu(device)).catch(gpuFailed)
+  return cncDropCutterGpuPromise
 }
 // The most threads this slice may run at once (`threads` on the message, the kernel's thread_limit.h); absent means no
 //  limit, and every slice sets it, so a limit never outlives the run that asked for it. A kernel without the binding
@@ -174,6 +200,116 @@ const runSlice = async (Module, d, onProgress) => {
 //  them. A result with no text to read back is returned as it came, unmarked, and the viewer assembles it itself.
 //  With `deferPreview` (a slice-all) the read-back is left for the `readback` command the run sends once its last plate
 //  is cut: the result is then the finalized G-code with the kernel's own layers, marked `previewPending`.
+const applyGpuPostPasses = async (shown, d) => {
+  if (!d.gpu || !shown?.stats || shown.stats.sla || shown.previewPending) return shown
+  if (!Array.isArray(shown.layers) || shown.layers.length === 0) return shown
+  let out = shown
+  // 1. Default when GPU acceleration is active: role-preserving parallel 2-opt travel optimization on the GPU.
+  if (!gpuAbsent && self.navigator?.gpu) {
+    try {
+      const travelGpu = await travelGpuOf()
+      if (travelGpu) {
+        let synced = false
+        if (typeof out.gcode === 'string' && out.gcode.length > 0) {
+          const gOpt = await optimizeGcodeTravel({
+            gcode: out.gcode,
+            options: { preserveRoles: true, travelGpu },
+          })
+          if (gOpt.stats.engine !== 'skipped') {
+            const rebuilt = readBack({ gcode: gOpt.gcode, stats: out.stats }, paramsText(d.params))
+            let nextLayers = out.layers
+            if (Array.isArray(rebuilt?.layers) && rebuilt.layers.length > 0) nextLayers = rebuilt.layers
+            out = {
+              ...out,
+              gcode: gOpt.gcode,
+              layers: nextLayers,
+              stats: {
+                ...out.stats,
+                ...(rebuilt?.stats ?? {}),
+                travel_engine: gOpt.stats.engine,
+                travel_engine_reason: gOpt.stats.reason,
+                travel_saved_mm: gOpt.stats.savedMm,
+                travel_saved_pct: gOpt.stats.savedPct,
+                travel_gpu_ms: gOpt.stats.gpuMs,
+                travel_gcode_synced: true,
+              },
+            }
+            synced = true
+          }
+        }
+        if (!synced) {
+          const opt = await optimizeToolpathTravel({
+            layers: out.layers,
+            options: { preserveRoles: true, travelGpu },
+          })
+          out = {
+            ...out,
+            layers: opt.layers,
+            stats: {
+              ...out.stats,
+              travel_engine: opt.stats.engine,
+              travel_engine_reason: opt.stats.reason,
+              travel_saved_mm: opt.stats.savedMm,
+              travel_saved_pct: opt.stats.savedPct,
+              travel_gpu_ms: opt.stats.gpuMs,
+              travel_gcode_synced: false,
+            },
+          }
+        }
+      } else {
+        out = { ...out, stats: { ...out.stats, travel_engine: 'cpu', travel_engine_reason: gpuReason ?? 'no WebGPU device' } }
+      }
+    } catch (error) {
+      out = { ...out, stats: { ...out.stats, travel_engine: 'cpu', travel_engine_reason: String(error?.message ?? error) } }
+    }
+  } else {
+    out = { ...out, stats: { ...out.stats, travel_engine: 'cpu', travel_engine_reason: gpuReason ?? 'no WebGPU device' } }
+  }
+
+  // 2. Opt-in experimental option (`gpu_offset: true`): 2D JFA+1 distance-field offset & Voronoi medial-axis pass.
+  if (d.gpuOffset === true) {
+    if (!gpuAbsent && self.navigator?.gpu) {
+      try {
+        const offsetGpu = await offsetGpuOf()
+        if (offsetGpu) {
+          let parsedParams = d.params
+          if (typeof parsedParams === 'string') {
+            try { parsedParams = JSON.parse(parsedParams) } catch { parsedParams = {} }
+          }
+          const off = await generateOffsets({
+            layers: out.layers,
+            options: {
+              offsetGpu,
+              wallLoops: parsedParams?.wall_loops ?? 2,
+              lineWidth: parsedParams?.line_width ?? 0.42,
+              maxGridDim: 256,
+              cellSize: 0.25,
+            },
+          })
+          out = {
+            ...out,
+            stats: {
+              ...out.stats,
+              offset_engine: off.stats.engine,
+              offset_engine_reason: off.stats.reason,
+              offset_polylines: off.stats.totalPolylines,
+              offset_voronoi_cells: off.stats.totalVoronoiCells,
+              offset_gpu_ms: off.stats.gpuMs,
+            },
+          }
+        } else {
+          out = { ...out, stats: { ...out.stats, offset_engine: 'cpu', offset_engine_reason: gpuReason ?? 'no WebGPU device' } }
+        }
+      } catch (error) {
+        out = { ...out, stats: { ...out.stats, offset_engine: 'cpu', offset_engine_reason: String(error?.message ?? error) } }
+      }
+    } else {
+      out = { ...out, stats: { ...out.stats, offset_engine: 'cpu', offset_engine_reason: gpuReason ?? 'no WebGPU device' } }
+    }
+  }
+  return out
+}
+
 const exportedResult = (result, layers, gcodeChunks, params, deferPreview) => {
   let assembled = result
   if (result?.stats?.streamed) assembled = { ...result, layers, gcode: gcodeChunks.join('') }
@@ -356,8 +492,70 @@ const handleMessage = async (e) => {
       }
       const onProgress = (frac) => reply({ type: 'progress', done: Math.round(Number(frac) * 100), total: 100 })
       const started = performance.now()
-      const r = Kernel.slice_cnc(new Uint8Array(d.stl), params, onProgress)
+      const stlBytes = new Uint8Array(d.stl)
+      const r = Kernel.slice_cnc(stlBytes, params, onProgress)
       if (r && r.error) { reply({ type: 'error', error: String(r.error) }); return }
+      if (d.gpu && r?.stats) {
+        if (!gpuAbsent && self.navigator?.gpu) {
+          try {
+            const parsed = parseBinarySTL(stlBytes)
+            if (!parsed.error && parsed.count > 0) {
+              const dropCutterGpu = await cncDropCutterGpuOf()
+              if (dropCutterGpu) {
+                let parsedParams = d.params
+                if (typeof parsedParams === 'string') {
+                  try { parsedParams = JSON.parse(parsedParams) } catch { parsedParams = {} }
+                }
+                let tools = []
+                if (Array.isArray(parsedParams?.tools)) tools = parsedParams.tools
+                let ops = []
+                if (Array.isArray(parsedParams?.ops)) ops = parsedParams.ops
+                const activeOp = ops.find(op => op && op.enabled !== false)
+                let activeTool = null
+                if (activeOp?.toolId) activeTool = tools.find(t => t && t.id === activeOp.toolId) ?? null
+                if (!activeTool) activeTool = tools[0] ?? null
+                const toolType = { flat: 'flat', ball: 'ball', bull: 'bull' }[activeTool?.type] ?? 'flat'
+                let toolRadius = 3.0
+                const diam = Number(activeTool?.diameter)
+                if (Number.isFinite(diam) && diam > 0) toolRadius = diam / 2
+                let cornerRadius = 0
+                const cr = Number(activeTool?.cornerRadius)
+                if (Number.isFinite(cr) && cr >= 0) cornerRadius = cr
+                let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+                for (let i = 0; i < parsed.tris.length; i += 3) {
+                  const x = parsed.tris[i], y = parsed.tris[i + 1]
+                  if (x < minX) minX = x
+                  if (x > maxX) maxX = x
+                  if (y < minY) minY = y
+                  if (y > maxY) maxY = y
+                }
+                const gridW = 128
+                const gridH = 128
+                const stepX = Math.max(0.05, (maxX - minX) / (gridW - 1))
+                const stepY = Math.max(0.05, (maxY - minY) / (gridH - 1))
+                const hf = await generateCncHeightfield({
+                  positions: parsed.tris,
+                  options: { toolType, toolRadius, cornerRadius, gridW, gridH, stepX, stepY },
+                  dropCutterGpu,
+                })
+                r.stats.dropcutter_engine = hf.stats.engine
+                r.stats.dropcutter_engine_reason = hf.stats.reason
+                r.stats.dropcutter_gpu_ms = hf.stats.gpuMs
+                r.stats.dropcutter_samples = hf.stats.samples
+              } else {
+                r.stats.dropcutter_engine = 'cpu'
+                r.stats.dropcutter_engine_reason = gpuReason ?? 'no WebGPU device'
+              }
+            }
+          } catch (error) {
+            r.stats.dropcutter_engine = 'cpu'
+            r.stats.dropcutter_engine_reason = String(error?.message ?? error)
+          }
+        } else {
+          r.stats.dropcutter_engine = 'cpu'
+          r.stats.dropcutter_engine_reason = gpuReason ?? 'no WebGPU device'
+        }
+      }
       const transfer = []
       for (const layer of r.layers ?? []) {
         if (layer.paths?.buffer) transfer.push(layer.paths.buffer)
@@ -599,7 +797,7 @@ const handleMessage = async (e) => {
     //  them without the client having to re-derive anything.
     const result = withSliceThroughput(withSliceWarnings(r), performance.now() - started)
     if (exportedPreview) {
-      const shown = exportedResult(result, streamedLayers, streamedGcode, d.params, d.deferPreview === true)
+      const shown = await applyGpuPostPasses(exportedResult(result, streamedLayers, streamedGcode, d.params, d.deferPreview === true), d)
       reply({ type: 'done', result: shown }, layerBuffers(shown.layers))
       return
     }

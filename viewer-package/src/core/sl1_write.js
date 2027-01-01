@@ -10,6 +10,7 @@ import { zipSync, strToU8, zlibSync } from 'three/examples/jsm/libs/fflate.modul
 import { log } from './log.js'
 import { rasterizeMask } from './raster_mask.js'
 import { encodeGray8 } from './png_gray.js'
+import { hollowSlaLayers } from './sla_hollow_gpu.js'
 import { STRIDE, ROLE, roleOf } from './toolpath_encoding.js'
 
 /** mm -> px mapping of the resin display. Model coordinates are plate-local (origin at the plate centre); the
@@ -197,23 +198,30 @@ function encodeParallel({ layers, params, makeWorker, workerCount, onProgress, a
   })
 }
 
-export async function makeSL1({ layers, params, stats, jobName = 'plate', timestamp, makeCanvas, onProgress, scene = null, makeWorker = null, workerCount = 0, aa = 1, gpuRaster = null }) {
+export async function makeSL1({ layers, params, stats, jobName = 'plate', timestamp, makeCanvas, onProgress, scene = null, makeWorker = null, workerCount = 0, aa = 1, gpuRaster = null, hollow = null }) {
   // An EXPLICITLY injected canvas keeps the legacy path (that injection is a published contract, and
   //  the node tests' recorder stubs ride on it). Without one the default is now the own rasterizer +
   //  gray8 encoder — which is what upstream's SL1 reader requires (PNG_COLOR_TYPE_GRAY, depth 8; the
   //  canvas encoder emits RGBA and gets rejected), and what lets an export run under plain node.
   const canvasFactory = makeCanvas ?? null
   const transform = slaRasterTransform(params)
+  const hollowActive = !canvasFactory && Boolean(hollow && Number(hollow.wallThicknessMm) > 0)
   const files = {}
   // The worker pool is the fast path; the sequential loop below stays for callers without one (node tests
   //  inject makeCanvas and never a worker). A pool that dies mid-build rejects rather than restarting
   //  sequentially — the caller already reports export errors, and a silent 8x slowdown would read as a hang.
   // The count is the CALLER's judgment (core/ cannot read navigator.hardwareConcurrency under the layer
   //  guard); 4 is the floor a caller that passes a factory but no count gets.
-  const pool = makeWorker && typeof Worker !== 'undefined' && layers.length > 1 ? {
-    makeWorker,
-    workerCount: Math.max(1, Math.min(workerCount > 0 ? workerCount : 4, layers.length)),
-  } : null
+  // Hollowing needs all gray8 masks in memory before PNG encoding, so the encode pool stands down.
+  let pool = null
+  if (!hollowActive && makeWorker && typeof Worker !== 'undefined' && layers.length > 1) {
+    let clampedWorkers = 4
+    if (workerCount > 0) clampedWorkers = workerCount
+    pool = {
+      makeWorker,
+      workerCount: Math.max(1, Math.min(clampedWorkers, layers.length)),
+    }
+  }
   // No throw without a canvas any more: the rasterizer path needs nothing injected.
   // Per-stage cost, on the [vp-prof] channel the 3mf export and the sl1 import already use. One total says
   //  nothing about which stage to attack, and the candidates have completely different fixes (a canvas pool,
@@ -221,18 +229,21 @@ export async function makeSL1({ layers, params, stats, jobName = 'plate', timest
   //  raster work, in which case some of `draw` is charged to `encode` instead — treat the two as one budget
   //  unless one of them is near zero.
   const now = () => performance.now()
-  const spent = { canvas: 0, clear: 0, draw: 0, encode: 0, read: 0 }
+  const spent = { canvas: 0, clear: 0, draw: 0, hollow: 0, encode: 0, read: 0 }
   const mark = (key, from) => { const t = now(); spent[key] += t - from; return t }
   let pngBytes = 0, loops = 0
+  let hollowStats = null
+  const rasterizeOne = async (i) => {
+    if (gpuRaster) return await gpuRaster(layers[i].paths, transform, aa, layers[i], i)
+    return rasterizeMask(layers[i].paths, transform, aa)
+  }
   const encodeOne = async (i) => {
     let t = now()
     if (!canvasFactory) {   // default: own rasterizer -> gray8 PNG. gpuRaster (injected, may be null)
       //  carries the MSAA path for high-res AA; the CPU AET fill is the reference and the fallback.
       //  The layer object and index ride along for raster backends that do not consume the contour
       //  stream at all — the parity renderer (sl1_parity_gpu.js) slices the MESH at layers[i].z instead.
-      const mask = gpuRaster
-        ? await gpuRaster(layers[i].paths, transform, aa, layers[i], i)
-        : rasterizeMask(layers[i].paths, transform, aa)
+      const mask = await rasterizeOne(i)
       t = mark('draw', t)
       const bytes = await encodeGray8(mask, transform.px, transform.py, { deflate: zlibSync })
       mark('encode', t)
@@ -261,7 +272,54 @@ export async function makeSL1({ layers, params, stats, jobName = 'plate', timest
   //  stage of a 960-layer Benchy). PNGs are already deflate-compressed — storing them beats re-deflating
   //  (write_3mf's level-3 reasoning).
   const tRaster = now()
-  if (pool) {
+  if (hollowActive) {
+    const masks = new Array(layers.length)
+    for (let i = 0; i < layers.length; i++) {
+      const t = now()
+      masks[i] = await rasterizeOne(i)
+      mark('draw', t)
+      if ((i & 31) === 0) onProgress?.(i, layers.length * 2)
+    }
+    let dispW = 120.96
+    if (Number(params.display_width) > 0) dispW = Number(params.display_width)
+    let dispH = 68.04
+    if (Number(params.display_height) > 0) dispH = Number(params.display_height)
+    let dx = dispW / transform.px
+    let dy = dispH / transform.py
+    if (transform.portrait) {
+      dx = dispH / transform.px
+      dy = dispW / transform.py
+    }
+    let dz = 0.05
+    if (Number(params.layer_height) > 0) dz = Number(params.layer_height)
+    else if (Number(stats?.layer_height) > 0) dz = Number(stats.layer_height)
+    const tHollow = now()
+    const hollowRes = await hollowSlaLayers({
+      layers: masks,
+      options: {
+        width: transform.px,
+        height: transform.py,
+        dx,
+        dy,
+        dz,
+        wallThicknessMm: Number(hollow.wallThicknessMm),
+        drainHoles: hollow.drainHoles,
+      },
+      device: hollow.device ?? null,
+      hollowGpu: hollow.hollowGpu ?? null,
+    })
+    mark('hollow', tHollow)
+    hollowStats = hollowRes.stats
+    const hollowedMasks = hollowRes.layers
+    for (let i = 0; i < hollowedMasks.length; i++) {
+      const t = now()
+      const bytes = await encodeGray8(hollowedMasks[i], transform.px, transform.py, { deflate: zlibSync })
+      mark('encode', t)
+      pngBytes += bytes.length
+      files[sl1LayerName(jobName, i)] = [bytes, { level: 0 }]
+      if ((i & 31) === 0) onProgress?.(layers.length + i, layers.length * 2)
+    }
+  } else if (pool) {
     const pngs = await encodeParallel({ layers, params, onProgress, aa, ...pool })
     for (let i = 0; i < layers.length; i++) {
       files[sl1LayerName(jobName, i)] = [pngs[i], { level: 0 }]
@@ -274,17 +332,26 @@ export async function makeSL1({ layers, params, stats, jobName = 'plate', timest
     }
   }
   const tSidecar = now()
-  files['config.ini'] = strToU8(sl1ConfigIni({ params, stats, jobName, timestamp }))
+  let configParams = params
+  if (hollowActive) configParams = { ...params, hollowing_enable: true }
+  files['config.ini'] = strToU8(sl1ConfigIni({ params: configParams, stats, jobName, timestamp }))
   files[SL1_ROLES_MEMBER] = [sl1RolesSidecar(layers), { level: 6 }]   // floats deflate well, unlike the PNGs
   if (scene) files[SL1_SCENE_MEMBER] = [sl1SceneSidecar(scene), { level: 6 }]
   const tZip = now()
   const bytes = zipSync(files)
   const ms = (v) => v.toFixed(0)
+  let stageSummary = ` ${loops} loops, raster ${ms(tSidecar - tRaster)}ms (canvas ${ms(spent.canvas)} + clear ${ms(spent.clear)}`
+    + ` + draw ${ms(spent.draw)} + hollow ${ms(spent.hollow)} + encode ${ms(spent.encode)} + read ${ms(spent.read)}),`
+  if (pool) {
+    stageSummary = ` raster ${ms(tSidecar - tRaster)}ms (${pool.workerCount} workers),`
+  }
+  let hollowSummary = ''
+  if (hollowStats) {
+    hollowSummary = ` [hollow ${hollowStats.engine}, saved ${hollowStats.savedPct.toFixed(1)}%]`
+  }
   log.info(`[vp-prof] sl1 build: ${layers.length} layers ${transform.px}x${transform.py},`
-    + (pool ? ` raster ${ms(tSidecar - tRaster)}ms (${pool.workerCount} workers),`
-      : ` ${loops} loops, raster ${ms(tSidecar - tRaster)}ms (canvas ${ms(spent.canvas)} + clear ${ms(spent.clear)}`
-        + ` + draw ${ms(spent.draw)} + encode ${ms(spent.encode)} + read ${ms(spent.read)}),`)
+    + stageSummary
     + ` sidecar ${ms(tZip - tSidecar)}ms, zip ${ms(now() - tZip)}ms`
-    + ` -> ${(bytes.byteLength / 1e6).toFixed(1)}MB (png ${(pngBytes / 1e6).toFixed(1)}MB)`)
+    + ` -> ${(bytes.byteLength / 1e6).toFixed(1)}MB (png ${(pngBytes / 1e6).toFixed(1)}MB)${hollowSummary}`)
   return bytes
 }
