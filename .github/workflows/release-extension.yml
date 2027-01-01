@@ -1,0 +1,86 @@
+name: Release Browser Extensions
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish to Chrome Web Store / Firefox AMO when secrets are configured'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    env:
+      EXTENSION_ID: maniffhfpihfcoadbicplldbhohjmfko
+      CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+      CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+      CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+      AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+      AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build viewer package
+        run: npm --workspace=three-slicer-viewer run build
+
+      - name: Pack Chrome extension
+        run: npm --workspace=three-slicer-extension run pack
+
+      - name: Pack Firefox extension
+        run: npm --workspace=three-slicer-extension run pack:firefox
+
+      - name: Upload packed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: three-slicer-extensions-${{ github.ref_name }}
+          path: |
+            web/extension/three-slicer-extension-*.zip
+          if-no-files-found: error
+
+      - name: Publish to Chrome Web Store
+        if: >-
+          (github.event_name == 'push' || inputs.publish == true) &&
+          env.CWS_CLIENT_ID != '' &&
+          env.CWS_CLIENT_SECRET != '' &&
+          env.CWS_REFRESH_TOKEN != ''
+        run: |
+          CHROME_ZIP=$(ls web/extension/three-slicer-extension-*.zip | grep -v -- '-firefox\.zip$' | sort -V | tail -n 1)
+          echo "Publishing Chrome zip: $CHROME_ZIP"
+          npx --yes chrome-webstore-upload-cli upload \
+            --source "$CHROME_ZIP" \
+            --extension-id "$EXTENSION_ID" \
+            --client-id "$CWS_CLIENT_ID" \
+            --client-secret "$CWS_CLIENT_SECRET" \
+            --refresh-token "$CWS_REFRESH_TOKEN" \
+            --auto-publish
+
+      - name: Submit to Firefox AMO
+        if: >-
+          (github.event_name == 'push' || inputs.publish == true) &&
+          env.AMO_JWT_ISSUER != '' &&
+          env.AMO_JWT_SECRET != ''
+        run: |
+          echo "Submitting Firefox extension from web/extension/dist-firefox"
+          npx --yes web-ext sign \
+            --source-dir web/extension/dist-firefox \
+            --channel listed \
+            --api-key "$AMO_JWT_ISSUER" \
+            --api-secret "$AMO_JWT_SECRET" \
+            --artifacts-dir web/extension/amo-artifacts
