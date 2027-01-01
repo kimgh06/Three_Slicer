@@ -170,29 +170,38 @@ const applyThreadLimit = (Module, d) => Module.set_thread_limit?.(Number(d.threa
 const runSlice = async (Module, d, onProgress) => {
   applyThreadLimit(Module, d)
   const stl = new Uint8Array(d.stl), text = paramsText(d.params)
-  if (!d.gpu) return Module.slice(stl, text, onProgress)
-  const cpu = (reason) => {
-    const result = Module.slice(stl, text, onProgress)
-    if (result?.stats) { result.stats.contour_engine = 'cpu'; result.stats.contour_engine_reason = reason }
-    return result
+  if (!d.gpu) {
+    Module.travel_phase_mode?.(0)
+    return Module.slice(stl, text, onProgress)
   }
-  if (!kernelHasContourPhase(Module)) return cpu('this kernel build has no contour phase')
-  const canceled = () => { const flag = Module.cancel_flag_view?.(); return !!flag && flag[0] !== 0 }
-  // An organic tree support is most of such a slice (measured: 63 % of a 28-plate project's kernel time), so that slice
-  //  has its branches made on the GPU and its contours left to the kernel; any other slice takes the contour path.
-  //  The device and the pipelines are asked for here and awaited after the kernel has run up to the support tips:
-  //  awaited first, eight workers asking at once each waited ~1.2 s before their kernel started (measured, Chrome 157,
-  //  a 28-plate project: slice-all 13.7-14.0 s). A worker that already knows it has no device slices plainly.
-  if (!gpuAbsent && self.navigator?.gpu && kernelHasSupportPhase(Module) && slicesOrganicSupport(text)) {
-    return sliceWithSupportGpu({ kernel: Module, supportGpu: supportGpuOf(), unavailableReason: () => gpuReason, stl, paramsText: text, onProgress, canceled })
+  const hasNativeTravel = typeof Module.travel_phase_mode === 'function'
+  if (hasNativeTravel) Module.travel_phase_mode(1)
+  try {
+    const cpu = (reason) => {
+      const result = Module.slice(stl, text, onProgress)
+      if (result?.stats) { result.stats.contour_engine = 'cpu'; result.stats.contour_engine_reason = reason }
+      return result
+    }
+    if (!kernelHasContourPhase(Module)) return cpu('this kernel build has no contour phase')
+    const canceled = () => { const flag = Module.cancel_flag_view?.(); return !!flag && flag[0] !== 0 }
+    // An organic tree support is most of such a slice (measured: 63 % of a 28-plate project's kernel time), so that slice
+    //  has its branches made on the GPU and its contours left to the kernel; any other slice takes the contour path.
+    //  The device and the pipelines are asked for here and awaited after the kernel has run up to the support tips:
+    //  awaited first, eight workers asking at once each waited ~1.2 s before their kernel started (measured, Chrome 157,
+    //  a 28-plate project: slice-all 13.7-14.0 s). A worker that already knows it has no device slices plainly.
+    if (!gpuAbsent && self.navigator?.gpu && kernelHasSupportPhase(Module) && slicesOrganicSupport(text)) {
+      return await sliceWithSupportGpu({ kernel: Module, supportGpu: supportGpuOf(), unavailableReason: () => gpuReason, stl, paramsText: text, onProgress, canceled })
+    }
+    const gpu = await contourGpuOf()
+    if (!gpu) return cpu(gpuReason)
+    // The mesh route (the GPU cuts and chains the layers too) only on the single-threaded kernel. Measured on a 3M-facet
+    //  model (node, Dawn): st's own cut and chain is 419-442 ms against 34-154 ms of mesh hand-over + 64-153 ms on the GPU;
+    //  mt's is 64-77 ms on its threads, and the mesh route came out 20 ms slower in the front and 0.02-0.18 s in the slice.
+    const meshRoute = kernelKind === 'st'
+    return await sliceWithContourGpu({ kernel: Module, contourGpu: gpu, stl, paramsText: text, onProgress, canceled, meshRoute })
+  } finally {
+    if (hasNativeTravel) Module.travel_phase_mode(0)
   }
-  const gpu = await contourGpuOf()
-  if (!gpu) return cpu(gpuReason)
-  // The mesh route (the GPU cuts and chains the layers too) only on the single-threaded kernel. Measured on a 3M-facet
-  //  model (node, Dawn): st's own cut and chain is 419-442 ms against 34-154 ms of mesh hand-over + 64-153 ms on the GPU;
-  //  mt's is 64-77 ms on its threads, and the mesh route came out 20 ms slower in the front and 0.02-0.18 s in the slice.
-  const meshRoute = kernelKind === 'st'
-  return sliceWithContourGpu({ kernel: Module, contourGpu: gpu, stl, paramsText: text, onProgress, canceled, meshRoute })
 }
 
 // A slice made what the viewer shows (three-slicer-viewer/gcode asExported), here beside the kernel rather than on the
@@ -200,12 +209,24 @@ const runSlice = async (Module, d, onProgress) => {
 //  them. A result with no text to read back is returned as it came, unmarked, and the viewer assembles it itself.
 //  With `deferPreview` (a slice-all) the read-back is left for the `readback` command the run sends once its last plate
 //  is cut: the result is then the finalized G-code with the kernel's own layers, marked `previewPending`.
-const applyGpuPostPasses = async (shown, d) => {
+const applyGpuPostPasses = async (shown, d, nativeTravel = false) => {
   if (!d.gpu || !shown?.stats || shown.stats.sla || shown.previewPending) return shown
   if (!Array.isArray(shown.layers) || shown.layers.length === 0) return shown
   let out = shown
-  // 1. Default when GPU acceleration is active: role-preserving parallel 2-opt travel optimization on the GPU.
-  if (!gpuAbsent && self.navigator?.gpu) {
+  // 1. Default when GPU acceleration is active: role-preserving travel optimization.
+  //    When the WASM kernel exports `travel_phase_mode`, reordering already ran in C++ right before G-code
+  //    emission (zero JS string parsing/reassembly overhead, works with M82/M83/G2/G3/MM).
+  if (nativeTravel) {
+    out = {
+      ...out,
+      stats: {
+        ...out.stats,
+        travel_engine: 'wasm',
+        travel_engine_reason: null,
+        travel_gcode_synced: true,
+      },
+    }
+  } else if (!gpuAbsent && self.navigator?.gpu) {
     try {
       const travelGpu = await travelGpuOf()
       if (travelGpu) {
@@ -797,7 +818,7 @@ const handleMessage = async (e) => {
     //  them without the client having to re-derive anything.
     const result = withSliceThroughput(withSliceWarnings(r), performance.now() - started)
     if (exportedPreview) {
-      const shown = await applyGpuPostPasses(exportedResult(result, streamedLayers, streamedGcode, d.params, d.deferPreview === true), d)
+      const shown = await applyGpuPostPasses(exportedResult(result, streamedLayers, streamedGcode, d.params, d.deferPreview === true), d, typeof Module.travel_phase_mode === 'function')
       reply({ type: 'done', result: shown }, layerBuffers(shown.layers))
       return
     }

@@ -2,6 +2,7 @@
 //  emit_layer_full stays `static` (called only by emit_layer_any); emit_layer_any lost it because slice() calls it.
 #include "seam_paint.h"
 #include "emit_layer.h"
+#include "travel_phase.h"
 
 #include <algorithm>
 #include <cmath>
@@ -109,11 +110,13 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
       if (!supportInterfaceLines.empty()) {
         use_tool(writer, interfaceTool);
         flow(FlowRole::SupportInterface);
+        travel_phase::optimize_paths(supportInterfaceLines, true, writer.position_x, writer.position_y);
         emit_lines(writer, toolpath, supportInterfaceLines, layerZ, 5.0f, feeds.of(FlowRole::SupportInterface), travelFeed);
       }
       if (!supportBaseLines.empty()) {
         use_tool(writer, supportTool);
         flow(FlowRole::Support);
+        travel_phase::optimize_paths(supportBaseLines, true, writer.position_x, writer.position_y);
         emit_lines(writer, toolpath, supportBaseLines, layerZ, 5.0f, feeds.of(FlowRole::Support), travelFeed);
       }
       int modelTool = params.single_tool;
@@ -204,6 +207,7 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
       setWidth(defaultLineWidth);   // stage 21: gap/bridge use the default width
       if (!gapLines.empty()) {
         writer.raw("; gap-fill");
+        travel_phase::optimize_paths(gapLines, true, writer.position_x, writer.position_y);
         emit_lines(writer, toolpath, gapLines, layerZ, 7.0f, feeds.of(FlowRole::GapFill), travelFeed);
       }
     } else {
@@ -215,6 +219,7 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
       writer.set_fan(255);
       flow(FlowRole::Bridge);
       if (params.thick_bridges) writer.set_e_per_mm_volume(thick_bridge_mm3_per_mm(params), params);
+      travel_phase::optimize_paths(bridgeLines, true, writer.position_x, writer.position_y);
       emit_lines(writer, toolpath, bridgeLines, layerZ, 9.0f, feeds.of(FlowRole::Bridge), travelFeed);
       int restoredFan = savedFan;
       if (savedFan < 0) restoredFan = 0;
@@ -227,6 +232,7 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
     writer.set_feature((int)FlowRole::InternalSolid);
     if (!solidLines.empty()) {   // stage 21: internal solid width
       setWidth(solidWidth);
+      travel_phase::optimize_paths(solidLines, true, writer.position_x, writer.position_y);
       emit_lines(writer, toolpath, solidLines, layerZ, 3.0f, feeds.of(FlowRole::InternalSolid), travelFeed);
     }
 #ifdef PROFILE_WAVE
@@ -240,6 +246,7 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
       writer.role_flow = role_flow_ratio(params, FlowRole::BottomSurface, writer.on_first_layer);
       writer.set_feature((int)FlowRole::BottomSurface);
       setWidth(solidWidth);
+      travel_phase::optimize_paths(precompute.bottomLines, true, writer.position_x, writer.position_y);
       emit_lines(writer, toolpath, precompute.bottomLines, layerZ, 3.0f, feeds.of(FlowRole::BottomSurface), travelFeed);
     }
     // topLines is the top SHELL region split for its width (pass2.cpp), which upstream prints as solid infill.
@@ -247,23 +254,27 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
     writer.set_feature((int)FlowRole::InternalSolid);
     if (!topLines.empty()) {   // stage 21: top-surface width
       setWidth(topWidth);
+      travel_phase::optimize_paths(topLines, true, writer.position_x, writer.position_y);
       emit_lines(writer, toolpath, topLines,   layerZ, 3.0f, feeds.of(FlowRole::InternalSolid), travelFeed);
     }
     if (!precompute.topExposedLines.empty()) {
       writer.role_flow = role_flow_ratio(params, FlowRole::TopSurface, writer.on_first_layer);
       writer.set_feature((int)FlowRole::TopSurface);
       setWidth(topWidth);
+      travel_phase::optimize_paths(precompute.topExposedLines, true, writer.position_x, writer.position_y);
       emit_lines(writer, toolpath, precompute.topExposedLines, layerZ, 3.0f, feeds.of(FlowRole::TopSurface), travelFeed);
     }
     writer.role_flow = role_flow_ratio(params, FlowRole::SparseInfill, writer.on_first_layer);
     writer.set_feature((int)FlowRole::SparseInfill);
     if (!sparseLines.empty()) {   // stage 21: sparse infill width
       setWidth(sparseWidth);
+      travel_phase::optimize_paths(sparseLines, true, writer.position_x, writer.position_y);
       emit_lines(writer, toolpath, sparseLines,layerZ, 2.0f, feeds.of(FlowRole::SparseInfill), travelFeed);
     }
     if (!precompute.combinedSparseLines.empty() && precompute.combinedSparseThickness > 0.0) {
       writer.set_e_per_mm_width(sparseWidth, precompute.combinedSparseThickness, params);
       g_current_segment_width = (float)sparseWidth;
+      travel_phase::optimize_paths(precompute.combinedSparseLines, true, writer.position_x, writer.position_y);
       emit_lines(writer, toolpath, precompute.combinedSparseLines, layerZ, 2.0f, feeds.of(FlowRole::SparseInfill), travelFeed);
       setWidth(sparseWidth);   // restore single-layer E/mm for any feature that follows (e.g. ironing)
     }
@@ -279,6 +290,7 @@ static void emit_layer_full(GcodeWriter& writer, std::vector<float>& toolpath, s
         // The last feature's role ratio is taken back out: ironing is not one of the roles a ratio applies to.
         double savedEPerMm = writer.e_per_mm;
         writer.e_per_mm = savedEPerMm / writer.role_flow * std::max(0.0, params.ironing_flow/100.0);
+        travel_phase::optimize_paths(ironLines, true, writer.position_x, writer.position_y);
         emit_lines(writer, toolpath, ironLines, layerZ, 10.0f, ironFeed, travelFeed);
         writer.e_per_mm = savedEPerMm;
         writer.pe_reset();

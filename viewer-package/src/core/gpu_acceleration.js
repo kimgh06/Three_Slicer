@@ -65,6 +65,7 @@ export function travelEngineText(travel) {
   if (!travel) return null
   let pct = 0
   if (Number.isFinite(travel.savedPct)) pct = travel.savedPct
+  if (travel.engine === 'wasm') return 'Travel optimized in WASM (emit_layer)'
   if (travel.engine === 'gpu') {
     if (pct > 0.05) return `Travel optimized on the GPU (-${pct.toFixed(1)}%)`
     return 'Travel optimized on the GPU'

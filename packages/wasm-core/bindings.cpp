@@ -7,6 +7,7 @@
 #include "config_bridge.h"
 #include "contour_phase.h"
 #include "support_phase.h"
+#include "travel_phase.h"
 #include "emit.h"
 #include "fill_bridge.h"
 #include "selector_bridge.h"
@@ -338,9 +339,15 @@ static em::val mesh_boolean(em::val first, em::val second, int operation) {
   return out;
 }
 
+static void travel_phase_mode(int mode) {
+  if (mode == travel_phase::ON) travel_phase::mode = travel_phase::ON;
+  else travel_phase::mode = travel_phase::OFF;
+}
+
 EMSCRIPTEN_BINDINGS(slicer) {
   em::function("mesh_boolean", &mesh_boolean);               // Boolean, Cut and negative parts: CGAL corefinement
   em::function("support_phase_mode", &support_phase_mode);         // 0 off, 1 capture, 3 resume (support_phase.h)
+  em::function("travel_phase_mode", &travel_phase_mode);           // 0 off, 1 on (travel_phase.h)
   em::function("support_phase_full_volumes", &support_phase_full_volumes);   // tests: a CAPTURE with every volume precalculated
   em::function("voronoi_fast_int_hash", &voronoi_fast_int_hash_value);       // tests: {vertices, hash} of the FastInt builder's diagrams
   em::function("support_phase_request", &support_phase_request);
