@@ -60,15 +60,16 @@ jobs:
           env.CWS_CLIENT_ID != '' &&
           env.CWS_CLIENT_SECRET != '' &&
           env.CWS_REFRESH_TOKEN != ''
+        env:
+          CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
         run: |
           CHROME_ZIP=$(ls web/extension/three-slicer-extension-*.zip | grep -v -- '-firefox\.zip$' | sort -V | tail -n 1)
           echo "Publishing Chrome zip: $CHROME_ZIP"
           npx --yes chrome-webstore-upload-cli upload \
             --source "$CHROME_ZIP" \
             --extension-id "$EXTENSION_ID" \
-            --client-id "$CWS_CLIENT_ID" \
-            --client-secret "$CWS_CLIENT_SECRET" \
-            --refresh-token "$CWS_REFRESH_TOKEN" \
             --auto-publish
 
       - name: Submit to Firefox AMO
