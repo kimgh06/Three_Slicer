@@ -25,12 +25,12 @@ const FILAMENT_COUNT = '5,999'
 const INVARIANT_COUNT = '120+'
 
 const FEATURE_GROUPS = [
-  ['01 / Slicing', 'A real slicer, not a preview',
-    'Ported from OrcaSlicer\u2019s own source to WebAssembly.', [
-      ['Variable-width walls', 'Arachne walls follow thin features without gaps.'],
-      ['Tree and grid supports', 'Organic trees or grids, with paint-on blockers.'],
-      ['Multi-material', 'Paint colours. Tool changes are generated for you.'],
-      ['Resin', 'Slices to .sl1 with PrusaSlicer\u2019s supports and pad.'],
+  ['01 / Slicing & CAM', 'A real slicer, not a preview',
+    'Ported from OrcaSlicer\u2019s own source to WebAssembly, plus resin and CNC.', [
+      ['Variable-width walls & cubic infill', 'Arachne walls plus gyroid, honeycomb, cubic and adaptive cubic infill.'],
+      ['Tree and grid supports', 'GPU-accelerated organic trees or grids, with paint-on blockers.'],
+      ['Multi-material & HueForge', 'Facet painting with a prime tower, and height-based layer tool changes.'],
+      ['Resin & CNC milling', 'Slices to .sl1 with PrusaSlicer supports, or simulates 2.5D/3D CNC cuts.'],
     ]],
   ['02 / Projects', 'Opens what you already have',
     'Bring a MakerWorld project or a bare STL.', [
@@ -41,16 +41,50 @@ const FEATURE_GROUPS = [
     ]],
   ['03 / Your computer', 'Nothing leaves this tab',
     'No server, so no upload and no queue.', [
-      ['No upload', 'Slicing runs on your own processor.'],
-      ['No install', 'Open the page and start.'],
-      ['Multithreaded', 'Slices several plates side by side.'],
-      ['Layer-by-layer preview', 'Scrub layers and moves, coloured by feature.'],
+      ['No upload, no install', 'Slicing runs on your own processor right in the browser.'],
+      ['WebGPU acceleration', 'Optional GPU compute for organic trees, infill, offsets and stock sim.'],
+      ['Multithreaded', 'Slices several plates and packs toolpaths in parallel.'],
+      ['Materials & playback', 'PLA, Matte, Silk, PETG and Metallic shading with play/pause scrubbing.'],
     ]],
+]
+
+const SHOWCASE_MODES = [
+  {
+    id: 'fff',
+    label: 'FFF',
+    title: 'Filament slicing & preview',
+    detail: 'Arachne walls, organic tree supports, filament materials, HueForge tool changes and play/pause speed playback.',
+    png: '/usage.png',
+    webp: '/usage.webp',
+    gif: '/showcase-fff.gif',
+    alt: 'A sliced Benchy in the Three Slicer Preview tab with organic tree supports, per-feature toolpath colors, collapsible stats card and GPU controls',
+  },
+  {
+    id: 'sla',
+    label: 'SLA',
+    title: 'Resin supports & .sl1 export',
+    detail: 'PrusaSlicer 2.9.6 support-point generator, support tree and pad, previewed in the same viewport and exported as .sl1.',
+    png: '/preview-sla.png',
+    webp: '/preview-sla.webp',
+    gif: '/showcase-sla.gif',
+    alt: 'A Benchy sliced in SLA resin mode showing generated resin supports and pad preview',
+  },
+  {
+    id: 'cnc',
+    label: 'CNC',
+    title: '2.5D/3D milling & Simulate tab',
+    detail: 'Heightmap stock removal simulation, ramp/helix entry, holding tabs, grblHAL output and collision/gouge diagnostics.',
+    png: '/preview-cnc.png',
+    webp: '/preview-cnc.webp',
+    gif: '/showcase-cnc.gif',
+    alt: 'Three Slicer CNC Simulate tab showing carved stock heightfield simulation and progress bar',
+  },
 ]
 
 const SPECS = [
   ['License', 'AGPL-3.0 kernel, MIT viewer'],
   ['Based on', 'OrcaSlicer, PrusaSlicer 2.9.6'],
+  ['Acceleration', 'WebGPU + WASM threads'],
   ['Kernel checks', `${INVARIANT_COUNT} invariants`],
   ['G-code', 'byte-identical gate'],
 ]
@@ -61,7 +95,9 @@ const FAQ = [
   ['Do my models get uploaded anywhere?',
    'No. The slicing kernel is compiled to WebAssembly and runs inside the browser tab, so the model file never leaves the machine it was opened on.'],
   ['Which file formats can it slice?',
-   'STL, OBJ, 3MF, AMF and PLY are read directly, and STEP is read through a loader that only downloads when a STEP file is actually opened. An .sl1 resin archive can be opened as well. The output is G-code for filament printers, or an .sl1 archive for resin ones.'],
+   'STL, OBJ, 3MF, AMF and PLY are read directly, and STEP is read through a loader that only downloads when a STEP file is actually opened. An .sl1 resin archive can be opened as well. The output is G-code for filament printers and CNC mills, or an .sl1 archive for resin printers.'],
+  ['Does it support CNC milling and WebGPU?',
+   'Yes. CNC mode generates 2.5D and 3D milling toolpaths with a dedicated Simulate tab for stock removal, tool/holder collision checks and gouge diagnostics. WebGPU is used automatically when available to accelerate supported compute steps, with a full CPU and WebAssembly fallback.'],
   ['Is it based on a real slicer?',
    'Yes. The kernel is a port of OrcaSlicer, which is itself a PrusaSlicer/Slic3r descendant. Arachne wall generation, tree supports, multi-material segmentation and the prime tower are ported from that source rather than reimplemented, and the resin support-point generator, support tree and pad are ported from PrusaSlicer 2.9.6.'],
   ['Can I use the slicer in my own site or app?',
@@ -82,7 +118,7 @@ function Screenshot() {
       <source srcSet="/usage.webp" type="image/webp" />
       <img
         src="/usage.png"
-        alt="A sliced Benchy in the Preview tab: organic tree supports, per-feature toolpath colors, dual layer-range slider, filament and print-time estimates"
+        alt="A sliced Benchy in the Preview tab: organic tree supports, per-feature toolpath colors, collapsible stats card, filament and print-time estimates, and GPU controls"
         width="2674"
         height="1996"
         fetchpriority="high"
@@ -266,6 +302,79 @@ function useModelDrop() {
   return dragging
 }
 
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(false)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    setReduced(mq.matches)
+    const onChange = (event) => setReduced(event.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  return reduced
+}
+
+function ModeShowcase() {
+  const [activeId, setActiveId] = useState('fff')
+  const reducedMotion = usePrefersReducedMotion()
+  let active = SHOWCASE_MODES[0]
+  for (const mode of SHOWCASE_MODES) {
+    if (mode.id === activeId) active = mode
+  }
+  return (
+    <section className="home-section" aria-labelledby="showcase-title">
+      <div className="home-showcase-head">
+        <div>
+          <p className="home-label">Modes</p>
+          <h2 id="showcase-title">One workspace for FFF, resin, and CNC</h2>
+        </div>
+        <div className="home-tabs" role="tablist" aria-label="Slicer modes">
+          {SHOWCASE_MODES.map(mode => {
+            let tabClass = 'home-tab'
+            if (mode.id === activeId) tabClass += ' is-active'
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                role="tab"
+                aria-selected={mode.id === activeId}
+                className={tabClass}
+                onClick={() => setActiveId(mode.id)}
+              >
+                {mode.label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <figure className="lp-shot home-showcase-fig" role="tabpanel">
+        {reducedMotion && (
+          <picture>
+            <source srcSet={active.webp} type="image/webp" />
+            <img src={active.png} alt={active.alt} loading="lazy" />
+          </picture>
+        )}
+        {!reducedMotion && (
+          <img
+            key={active.id}
+            className="home-showcase-video"
+            src={active.gif}
+            alt={active.alt}
+          />
+        )}
+        <figcaption className="home-showcase-cap">
+          <div className="home-showcase-copy">
+            <strong>{active.title}</strong>
+            <span>{active.detail}</span>
+          </div>
+          <Link className="lp-btn" to="/slice">Open in slicer</Link>
+        </figcaption>
+      </figure>
+    </section>
+  )
+}
+
 export default function Landing() {
   const dragging = useModelDrop()
   return (
@@ -275,11 +384,11 @@ export default function Landing() {
 
       <header className="home-hero">
         <div className="home-hero-copy">
-          <p className="home-label">Browser slicer · Filament and resin</p>
+          <p className="home-label">Browser slicer · Filament, resin, and CNC</p>
           {/* Googlebot indexes this rendered page, not index.html's pre-render fallback (createRoot clears it),
               so the heading says what the <title> and the JSON-LD say: a web slicer. */}
           <h1>The web slicer for 3D printing.</h1>
-          <p className="home-lede">Drop a model here and get G-code.<br />OrcaSlicer&rsquo;s engine, running in your browser.</p>
+          <p className="home-lede">Drop a model here and get G-code or .sl1.<br />OrcaSlicer&rsquo;s engine, running in your browser with WebGPU acceleration.</p>
           <div className="home-actions">
             <Link className="lp-btn primary" to="/slice">Open the slicer</Link>
             <a className="lp-btn" href={CHROME_STORE_URL} target="_blank" rel="noreferrer">Add to Chrome</a>
@@ -294,6 +403,8 @@ export default function Landing() {
       </header>
 
       <main>
+        <ModeShowcase />
+
         <section className="home-section" aria-labelledby="features-title">
           <p className="home-label">What it does</p>
           <h2 id="features-title">Everything a slicer does, in a tab</h2>
@@ -367,7 +478,7 @@ export default function Landing() {
       </main>
 
       <footer className="lp-foot">
-        <span>Three Slicer, based on OrcaSlicer</span>
+        <span>© 2027 Three Slicer, based on OrcaSlicer</span>
         <a href={REPO_URL} target="_blank" rel="noreferrer">{REPO}</a>
         <a href={`${REPO_URL}/discussions`} target="_blank" rel="noreferrer">Community</a>
         <a href="/docs">Docs</a>

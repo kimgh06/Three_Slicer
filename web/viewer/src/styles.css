@@ -218,6 +218,28 @@ h2 { font-size: 18px; } h3 { font-size: 14px; color: #0a7d4f; margin: 12px 0 4px
 
 .home-section { padding: 72px 0; border-top: 1px solid var(--lp-border-subtle); }
 .home-section h2 { font-size: 36px; font-weight: 800; line-height: 1.14; letter-spacing: -0.025em; }
+.home-showcase-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 24px; }
+.home-showcase-head h2 { margin: 0; }
+.home-tabs { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--lp-border); border-radius: 8px; background: var(--lp-panel); }
+.home-tab {
+  min-height: 36px;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lp-muted);
+  font: 700 13px/1 var(--lp-mono);
+  cursor: pointer;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+.home-tab:hover { color: var(--lp-text); }
+.home-tab.is-active { background: var(--lp-accent); color: var(--lp-on-accent); }
+.home-showcase-fig { margin: 0; }
+.home-showcase-video { display: block; width: 100%; height: auto; aspect-ratio: 1400 / 1020; object-fit: contain; background: var(--lp-panel); }
+.home-showcase-cap { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 18px; border-top: 1px solid var(--lp-border-subtle); }
+.home-showcase-copy { display: flex; flex-direction: column; gap: 4px; flex: 1 1 320px; }
+.home-showcase-cap strong { color: var(--lp-text); font-size: 14.5px; }
+.home-showcase-cap span { color: var(--lp-muted); font-size: 13.5px; line-height: 1.5; }
 .home-group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr); gap: 56px; padding: 40px 0; border-top: 1px solid var(--lp-border-subtle); }
 .home-section > h2 + .home-group { margin-top: 40px; }
 .home-group:last-child { padding-bottom: 0; }
@@ -282,6 +304,9 @@ h2 { font-size: 18px; } h3 { font-size: 14px; color: #0a7d4f; margin: 12px 0 4px
   .home-figure .lp-live-frame { height: 300px; }
   .home-section { padding: 52px 0; }
   .home-section h2 { font-size: 28px; }
+  .home-showcase-head { align-items: stretch; }
+  .home-tabs { width: 100%; }
+  .home-tab { flex: 1 1 0; }
   .home-group { padding: 30px 0; }
   .home-group dl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .home-ways { grid-template-columns: minmax(0, 1fr); }
