@@ -41,8 +41,8 @@ async function showJobToolpath(jobId) {
   range.max = String(info.layerCount)
   range.value = String(info.layerCount)
   $('layer-readout').textContent = `${info.layerCount} / ${info.layerCount}`
-  $('show-travel').checked = true
-  toolpathView.setTravel(true)
+  $('show-travel').checked = false
+  toolpathView.setTravel(false)
 
   $('preview-meta').textContent =
     `${parsed.stats.layers} layers · ${parsed.stats.path_segments.toLocaleString()} segments · parsed in this browser`

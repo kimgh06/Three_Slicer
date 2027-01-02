@@ -89,7 +89,7 @@ export function createToolpathView(canvas, { background = 0x0c0f14 } = {}) {
       handle = makeToolpath(THREE, data)
       handle.setColors(computeColors(data, 'feature', {}).color)
       handle.setLayerRange(0, handle.layerCount - 1)     // everything, by default
-      handle.setTravelVisible(true)
+      handle.setTravelVisible(false)
       scene.add(handle.mesh, handle.travLines)
       frame()
       resize()

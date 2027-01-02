@@ -118,8 +118,8 @@ and the multithreaded kernel, uncomment `server.headers` in `vite.config.js`.
 
 ## Viewing the sliced paths
 
-Below the quote card the actual toolpath is drawn — the default is **all layers, travel included**, and a
-slider cuts the stack or toggles travel off. The role ratios (Sparse/Wall/Solid/Skirt) come from
+Below the quote card the actual toolpath is drawn — the default is **all layers, travel off**, and a
+slider cuts the stack or toggles travel on. The role ratios (Sparse/Wall/Solid/Skirt) come from
 `roleRatios()`, computed over extrusion length.
 
 The layers used here are `result.layers` from `client.slice()`. With no `onLayer` callback the client
