@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Web Slicer for 3D Printing — Online STL to G-code | Three Slicer</title>
-    <meta name="description" content="Free web slicer for 3D printing. Convert STL, OBJ, 3MF and STEP models to G-code in your browser — an OrcaSlicer WebAssembly kernel, no install and no upload." />
+    <title>Web Slicer for 3D Printing &amp; CNC — Online STL to G-code | Three Slicer</title>
+    <meta name="description" content="Free web slicer for 3D printing and CNC milling. Convert STL, OBJ, 3MF and STEP models to G-code or .sl1 in your browser — OrcaSlicer WebAssembly kernel with optional WebGPU acceleration, no install and no upload." />
     <link rel="canonical" href="https://slicer.kimgh06.com/" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://img.shields.io" />
@@ -12,12 +12,12 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Three Slicer" />
     <meta property="og:url" content="https://slicer.kimgh06.com/" />
-    <meta property="og:title" content="Three Slicer — Web Slicer for 3D Printing, STL to G-code in the Browser" />
-    <meta property="og:description" content="Slice STL, OBJ, 3MF and STEP models to G-code entirely in your browser with WebAssembly. No install, no upload." />
+    <meta property="og:title" content="Three Slicer — Web Slicer for 3D Printing &amp; CNC in the Browser" />
+    <meta property="og:description" content="Slice STL, OBJ, 3MF and STEP models to G-code or .sl1 entirely in your browser with WebAssembly and optional WebGPU acceleration. No install, no upload." />
     <meta property="og:image" content="https://slicer.kimgh06.com/og-cover.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="A sliced Benchy in the Three Slicer preview tab, with tree supports and per-feature toolpath colors" />
+    <meta property="og:image:alt" content="A sliced Benchy in the Three Slicer preview tab, with organic tree supports, per-feature toolpath colors, stats card and GPU controls" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://slicer.kimgh06.com/og-cover.png" />
     <!-- One @graph rather than three <script> blocks: the FAQ answers and the app description describe the
@@ -42,21 +42,24 @@
           "applicationCategory": "DesignApplication",
           "applicationSubCategory": "3D printing slicer",
           "operatingSystem": "Any — runs in a web browser",
-          "browserRequirements": "Requires JavaScript and WebAssembly",
+          "browserRequirements": "Requires JavaScript and WebAssembly. WebGPU is optional for GPU compute acceleration.",
           "isAccessibleForFree": true,
           "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
           "license": "https://www.gnu.org/licenses/agpl-3.0.html",
           "softwareHelp": "https://github.com/kimgh06/Three_Slicer",
           "screenshot": "https://slicer.kimgh06.com/og-cover.png",
-          "description": "A web slicer for 3D printing built on a WebAssembly port of the OrcaSlicer kernel. It converts STL, OBJ, 3MF, AMF, PLY and STEP models into G-code locally, without uploading anything to a server. Resin printers are supported as a second technology, sliced to an .sl1 archive through PrusaSlicer's ported support and pad chain.",
+          "description": "A web slicer for 3D printing and CNC milling built on a WebAssembly port of the OrcaSlicer kernel, with optional WebGPU compute acceleration. It converts STL, OBJ, 3MF, AMF, PLY and STEP models into G-code or .sl1 locally, without uploading anything to a server. Resin (SLA) printing uses PrusaSlicer's ported support and pad chain, and CNC mode adds 2.5D/3D milling toolpaths with material removal simulation.",
           "featureList": [
             "STL, OBJ, 3MF, AMF, PLY and STEP model import",
             "3MF project import with plate layout, settings and painting",
             "Arachne variable-width walls",
-            "Gyroid, honeycomb and crosshatch infill",
-            "Tree and grid supports, with support painting",
-            "Multi-material printing with a prime tower",
+            "Gyroid, honeycomb, crosshatch, cubic, adaptive cubic and support cubic infill",
+            "Tree and grid supports, with support painting and GPU organic tree support",
+            "Multi-material printing with a prime tower and HueForge height-based tool changes",
+            "Filament material rendering (PLA, Matte, Silk, PETG, Translucent, Carbon Fiber, Metallic) and preview playback",
             "Resin (SLA) slicing with PrusaSlicer's ported support points, support tree and pad",
+            "CNC milling CAM (2.5D/3D toolpaths, stock removal simulation, collision and gouge diagnostics, grblHAL)",
+            "Optional WebGPU compute acceleration and parallel multi-plate toolpath packing",
             "Toolpath preview by feature, speed, layer height, width, fan and temperature",
             "G-code export with print time and filament usage estimates",
             "SL1 archive export and import for resin printers"
@@ -112,7 +115,12 @@
             {
               "@type": "Question",
               "name": "Which file formats can it slice?",
-              "acceptedAnswer": { "@type": "Answer", "text": "STL, OBJ, 3MF, AMF and PLY are read directly, and STEP is read through a loader that only downloads when a STEP file is actually opened. An .sl1 resin archive can be opened as well. The output is G-code for filament printers, or an .sl1 archive for resin ones." }
+              "acceptedAnswer": { "@type": "Answer", "text": "STL, OBJ, 3MF, AMF and PLY are read directly, and STEP is read through a loader that only downloads when a STEP file is actually opened. An .sl1 resin archive can be opened as well. The output is G-code for filament printers and CNC mills, or an .sl1 archive for resin printers." }
+            },
+            {
+              "@type": "Question",
+              "name": "Does it support CNC milling and WebGPU?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Yes. CNC mode generates 2.5D and 3D milling toolpaths with a dedicated Simulate tab for stock removal, tool/holder collision checks and gouge diagnostics. WebGPU is used automatically when available to accelerate supported compute steps, with a full CPU and WebAssembly fallback." }
             },
             {
               "@type": "Question",
@@ -151,14 +159,19 @@
           downloads when a STEP file is opened. Drag and drop, several models at once.</li>
         <li><strong>Arrange</strong> — move, rotate, scale, duplicate, split to objects, place on bed,
           and lay work out across multiple plates.</li>
-        <li><strong>Slice</strong> — Arachne variable-width walls, gyroid / honeycomb / crosshatch
-          infill, tree and grid supports, support painting and material painting, skirt, brim, raft,
+        <li><strong>Slice</strong> — Arachne variable-width walls, gyroid / honeycomb / crosshatch / cubic /
+          adaptive cubic / support cubic infill, tree and grid supports, support and material painting,
+          HueForge height-based multi-color (<code>custom_gcode_per_layer.xml</code>), skirt, brim, raft,
           ironing, arc fitting, and multi-material printing with a real prime tower.</li>
         <li><strong>Resin</strong> — mSLA printers are a second technology in the same kernel: support
           points, support tree and pad come from PrusaSlicer 2.9.6's own chain, previewed as layer masks
           and written out as an <code>.sl1</code> archive, which can also be opened again.</li>
-        <li><strong>Preview</strong> — a layer slider and single-layer view, travel moves, and toolpath
-          colouring by feature, speed, layer height, extrusion width, fan speed or temperature.</li>
+        <li><strong>CNC Milling</strong> — a third mode with 2.5D/3D toolpaths, a <code>Simulate</code>
+          tab for heightmap stock removal, ramp/helix entries, holding tabs, <code>Vc / fz</code> feeds &amp;
+          speeds calculator, <code>grblHAL</code> output, and collision/gouge diagnostics.</li>
+        <li><strong>Preview</strong> — a layer slider, single-layer view, play/pause speed playback,
+          travel moves, realistic filament material shading, and toolpath colouring by feature, speed,
+          layer height, extrusion width, fan speed or temperature.</li>
         <li><strong>Export</strong> — G-code with print-time and filament-usage estimates, an
           <code>.sl1</code> archive for resin, or a <code>.3mf</code> project that keeps the plate
           layout, settings and painting.</li>
@@ -176,7 +189,13 @@
       <p>
         STL, OBJ, 3MF, AMF and PLY are read directly, and STEP is read through a loader that is only
         fetched when a STEP file is actually opened; an <code>.sl1</code> resin archive can be opened as
-        well. The output is G-code for filament printers, or an <code>.sl1</code> archive for resin ones.
+        well. The output is G-code for filament printers and CNC mills, or an <code>.sl1</code> archive for resin printers.
+      </p>
+      <h3>Does it support CNC milling and WebGPU?</h3>
+      <p>
+        Yes. CNC mode generates 2.5D and 3D milling toolpaths with a dedicated Simulate tab for stock
+        removal, tool/holder collision checks and gouge diagnostics. WebGPU is used automatically when
+        available to accelerate supported compute steps, with a full CPU and WebAssembly fallback.
       </p>
       <h3>Is it based on a real slicer?</h3>
       <p>

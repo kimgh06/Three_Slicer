@@ -11,7 +11,7 @@ import {
   printerSettings, printerDefaultPreset, printerKeys,
   processPresets, filamentPresets, deriveKernelParams, settingScalar,
 } from 'three-slicer/settings'
-import { loadModel } from 'three-slicer/viewer/loaders'
+import { loadModel } from 'three-slicer-viewer/loaders'
 
 const without = (source, keys) => {
   const next = { ...source }

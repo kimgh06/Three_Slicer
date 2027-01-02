@@ -59,8 +59,8 @@ function showToolpath(layers) {
   el.layerRange.max = String(info.layerCount)
   el.layerRange.value = String(info.layerCount)          // everything visible to start with
   el.layerReadout.textContent = `${info.layerCount} / ${info.layerCount} · ${info.segments.toLocaleString()} segments`
-  el.showTravel.checked = true
-  toolpathView.setTravel(true)
+  el.showTravel.checked = false
+  toolpathView.setTravel(false)
 
   // Length share per role — the kernel exposes no per-role time, so this is by extruded length.
   el.legend.replaceChildren(...info.roles.filter(role => role.pct >= 1).map(role => {

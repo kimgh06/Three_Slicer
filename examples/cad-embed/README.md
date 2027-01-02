@@ -116,7 +116,7 @@ the sliders state.
 
 Below the design the paths the slicer actually produced are drawn, **rebuilt on every re-slice** —
 thickness 4 → 8 mm goes from 20 layers / 11,149 segments to 40 layers / 22,615 segments. The default is all
-layers with travel included, and a slider cuts the stack.
+layers with travel off, and a slider cuts the stack or toggles travel on.
 
 The `loop` ships `layers` along with `onState('ready')`. With no `onLayer` callback given to
 `client.slice()`, the client collects the layers, and that is exactly `buildSegmentData()`'s input shape —

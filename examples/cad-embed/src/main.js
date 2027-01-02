@@ -71,8 +71,8 @@ function showToolpath(layers) {
   range.value = String(info.layerCount)          // the whole part, every time
   $('layer-readout').textContent = `${info.layerCount} / ${info.layerCount}`
   $('toolpath-segments').textContent = `${info.segments.toLocaleString()} segments`
-  $('show-travel').checked = true
-  toolpathView.setTravel(true)
+  $('show-travel').checked = false
+  toolpathView.setTravel(false)
 
   $('toolpath-legend').replaceChildren(...info.roles.filter(role => role.pct >= 1).map(role => {
     const chip = document.createElement('span')

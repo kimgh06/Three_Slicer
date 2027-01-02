@@ -1,7 +1,7 @@
 // Dashboard chrome: printer cards, the queue, and a toolpath preview of whatever is printing.
 // The integration is src/submit_job.js; the toolpath here is re-parsed from the G-code the SERVER holds,
 // which is the point — the server stored text it never looked inside.
-import { parseGcode } from 'three-slicer/viewer/gcode'
+import { parseGcode } from 'three-slicer-viewer/gcode'
 import { createFarmSlicer, readModel, prepareJob, describePayload } from './submit_job.js'
 import { createFarm } from './farm_store.js'
 import { createToolpathView } from './toolpath_view.js'
@@ -41,8 +41,8 @@ async function showJobToolpath(jobId) {
   range.max = String(info.layerCount)
   range.value = String(info.layerCount)
   $('layer-readout').textContent = `${info.layerCount} / ${info.layerCount}`
-  $('show-travel').checked = true
-  toolpathView.setTravel(true)
+  $('show-travel').checked = false
+  toolpathView.setTravel(false)
 
   $('preview-meta').textContent =
     `${parsed.stats.layers} layers · ${parsed.stats.path_segments.toLocaleString()} segments · parsed in this browser`

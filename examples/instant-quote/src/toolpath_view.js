@@ -13,7 +13,7 @@
 
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { buildSegmentData, makeToolpath, computeColors, roleRatios, TYPE_LABEL } from 'three-slicer/viewer/toolpath'
+import { buildSegmentData, makeToolpath, computeColors, roleRatios, TYPE_LABEL } from 'three-slicer-viewer/toolpath'
 
 export function createToolpathView(canvas, { background = 0x0c0f14 } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
@@ -89,7 +89,7 @@ export function createToolpathView(canvas, { background = 0x0c0f14 } = {}) {
       handle = makeToolpath(THREE, data)
       handle.setColors(computeColors(data, 'feature', {}).color)
       handle.setLayerRange(0, handle.layerCount - 1)     // everything, by default
-      handle.setTravelVisible(true)
+      handle.setTravelVisible(false)
       scene.add(handle.mesh, handle.travLines)
       frame()
       resize()

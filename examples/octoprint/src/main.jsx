@@ -3,10 +3,17 @@
 // file it would download to `onExport`, and returning true says "handled, do not download".
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import Viewport from 'three-slicer/viewer'
-import SettingsPanel from 'three-slicer/components'
+import Viewport, { useSlicer } from 'three-slicer-viewer'
+import SettingsPanelCore from 'three-slicer-viewer/components'
+import { makeSlicerWorker } from 'three-slicer/client'
+import { bundledCatalog } from 'three-slicer/settings'
+import { schema, uiTree } from 'three-slicer/data'
+import { makeCfg, disabledKeys } from 'three-slicer/toggle'
 import { checkConnection, connectionProblem, isPrintable, uploadGcode } from './octoprint.js'
 import './page.css'
+
+const slicer = (deps) => useSlicer({ ...deps, makeWorker: makeSlicerWorker })
+const PANEL_DATA = { schema, uiTree, toggle: { makeCfg, disabledKeys } }
 
 const STORAGE_KEY = 'octoprint-demo'
 const NO_CONNECTION = { url: '', apiKey: '', print: false }
@@ -140,14 +147,16 @@ function App() {
 
       <main className="frame">
         {sample && <Viewport
+          slicer={slicer}
+          catalog={bundledCatalog}
           files={sample}
           settings={settings}
           setSettings={setSettings}
           onExport={onExport}
           processPanel={(panelSettings, setPanelSettings) =>
-            <SettingsPanel embedded settings={panelSettings} setSettings={setPanelSettings} />}
+            <SettingsPanelCore {...PANEL_DATA} embedded settings={panelSettings} setSettings={setPanelSettings} />}
           filamentPanel={(filamentSettings, setFilamentSettings) =>
-            <SettingsPanel embedded settings={filamentSettings} setSettings={setFilamentSettings}
+            <SettingsPanelCore {...PANEL_DATA} embedded settings={filamentSettings} setSettings={setFilamentSettings}
               only={{ builder: 'TabFilament::build' }} />}
         />}
       </main>
