@@ -132,8 +132,6 @@ export function createToolpathImpostor(THREE, opts) {
   const bakePivot = new THREE.Group()
   bakeScene.add(bakePivot)
   const prevClearColor = new THREE.Color()
-  const prevViewport = new THREE.Vector4()
-  const prevScissor = new THREE.Vector4()
   const worldCenter = new THREE.Vector3()
   const viewDir = new THREE.Vector3()
   const parentQuat = new THREE.Quaternion()
@@ -167,9 +165,6 @@ export function createToolpathImpostor(THREE, opts) {
     const prevTarget = renderer.getRenderTarget()
     renderer.getClearColor(prevClearColor)
     const prevClearAlpha = renderer.getClearAlpha()
-    renderer.getViewport(prevViewport)
-    renderer.getScissor(prevScissor)
-    const prevScissorTest = renderer.getScissorTest()
 
     // Temporarily render the coarsest LOD mesh into our private bakeScene without disturbing scene state.
     const drawable = pickBakeDrawable()
@@ -191,13 +186,14 @@ export function createToolpathImpostor(THREE, opts) {
     drawable.rotation.set(-Math.PI / 2, 0, 0)
     drawable.position.set(-center.x, -center.z, center.y)
 
-    // RenderTarget coordinates are in exact texels — bind rt before viewport/scissor without resizing the main canvas.
-    renderer.setRenderTarget(rt)
-    renderer.setScissorTest(true)
+    // Use the render target's own viewport/scissor (exact texels): renderer.setViewport/setScissor always
+    // multiply by pixelRatio even when a render target is bound, which cropped/scaled cells on HiDPI displays.
+    rt.scissorTest = true
     if (bakedViews === 0) {
+      rt.viewport.set(0, 0, atlasSize, atlasSize)
+      rt.scissor.set(0, 0, atlasSize, atlasSize)
+      renderer.setRenderTarget(rt)
       renderer.setClearColor(0x000000, 0)
-      renderer.setViewport(0, 0, atlasSize, atlasSize)
-      renderer.setScissor(0, 0, atlasSize, atlasSize)
       renderer.clear(true, true, false)
     }
 
@@ -216,8 +212,9 @@ export function createToolpathImpostor(THREE, opts) {
 
       const vx = gx * cellSize
       const vy = gy * cellSize
-      renderer.setViewport(vx, vy, cellSize, cellSize)
-      renderer.setScissor(vx, vy, cellSize, cellSize)
+      rt.viewport.set(vx, vy, cellSize, cellSize)
+      rt.scissor.set(vx, vy, cellSize, cellSize)
+      renderer.setRenderTarget(rt)
       renderer.setClearColor(0x000000, 0)
       renderer.clear(true, true, false)
       renderer.render(bakeScene, ortho)
@@ -236,9 +233,6 @@ export function createToolpathImpostor(THREE, opts) {
     else bakePivot.remove(drawable)
 
     renderer.setRenderTarget(prevTarget)
-    renderer.setScissorTest(prevScissorTest)
-    renderer.setViewport(prevViewport)
-    renderer.setScissor(prevScissor)
     renderer.setClearColor(prevClearColor, prevClearAlpha)
 
     if (bakedViews >= totalViews) {
