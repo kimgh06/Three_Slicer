@@ -15,11 +15,18 @@ pkg:   ## rebuild both packages — the permissive viewer first, since three-sli
 
 # The demos under examples/ are standalone projects: they install three-slicer from npm, so they have
 # their own node_modules and are NOT part of this repo's workspaces. Hence the explicit install.
-demos-install:  ## npm i in each examples/* that has never been installed
+demos-install:  ## npm ci/i in each examples/* when missing or out of date with package-lock.json
 	@for d in $(DEMOS); do \
-	  if [ ! -d $(EXAMPLES)/$$d/node_modules ]; then \
-	    echo "==> npm i in examples/$$d"; \
-	    (cd $(EXAMPLES)/$$d && npm i --no-audit --no-fund) || exit 1; \
+	  dir=$(EXAMPLES)/$$d; \
+	  stamp=$$dir/node_modules/.package-lock.json; \
+	  if [ ! -d $$dir/node_modules ] || [ ! -f $$stamp ] || [ $$dir/package-lock.json -nt $$stamp ] || [ $$dir/package.json -nt $$stamp ]; then \
+	    if [ -f $$dir/package-lock.json ]; then \
+	      echo "==> npm ci in examples/$$d"; \
+	      (cd $$dir && npm ci --no-audit --no-fund) || exit 1; \
+	    else \
+	      echo "==> npm i in examples/$$d"; \
+	      (cd $$dir && npm i --no-audit --no-fund) || exit 1; \
+	    fi; \
 	  fi; \
 	done
 
