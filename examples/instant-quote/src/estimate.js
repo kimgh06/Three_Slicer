@@ -9,7 +9,7 @@ import {
   printerKeys, printerSettings, printerDefaultPreset, printersByVendor,
   processPresets, filamentPresets, deriveKernelParams, settingScalar,
 } from 'three-slicer/settings'
-import { loadModel } from 'three-slicer/viewer/loaders'
+import { loadModel } from 'three-slicer-viewer/loaders'
 
 /** Printer/process/material lists. The preset catalogs load lazily, so this is async. */
 export async function loadCatalog() {

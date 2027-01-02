@@ -8,11 +8,14 @@
 // global styles of its own. Everything it renders outside the viewer is scoped under `.ts-embed`.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import Viewport from 'three-slicer/viewer'
+import Viewport, { useSlicer } from 'three-slicer-viewer'
+import { makeSlicerWorker } from 'three-slicer/client'
 import {
-  printerKeys, printerSettings, printerDefaultPreset,
+  bundledCatalog, printerKeys, printerSettings, printerDefaultPreset,
   processPresets, filamentPresets, settingScalar,
 } from 'three-slicer/settings'
+
+const slicer = (deps) => useSlicer({ ...deps, makeWorker: makeSlicerWorker })
 
 // Three machines from the same vendor, all 0.4 nozzle, with visibly different beds (180 / 256 / 256 mm)
 // and different motion limits. The label is the marketing name, the profile is the lookup key — they are
@@ -195,6 +198,8 @@ export default function SlicerSection({ sampleModel = '' }) {
       {/* The viewer fills its nearest positioned ancestor and has no width/height props of its own. */}
       <div className="ts-frame">
         {sample && <Viewport
+          slicer={slicer}
+          catalog={bundledCatalog}
           files={sample}
           settings={settings}
           setSettings={setSettings}

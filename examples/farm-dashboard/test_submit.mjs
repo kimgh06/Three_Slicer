@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createSlicer } from 'three-slicer'
 import { deriveKernelParams } from 'three-slicer/settings'
-import { parseGcode } from 'three-slicer/viewer/gcode'
+import { parseGcode } from 'three-slicer-viewer/gcode'
 import { settingsForPrinter, bedOf, overBed, toBinarySTL, prepareJob, describePayload } from './src/submit_job.js'
 import { createFarm } from './src/farm_store.js'
 

@@ -13,7 +13,7 @@
 
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { buildSegmentData, makeToolpath, computeColors, roleRatios, TYPE_LABEL } from 'three-slicer/viewer/toolpath'
+import { buildSegmentData, makeToolpath, computeColors, roleRatios, TYPE_LABEL } from 'three-slicer-viewer/toolpath'
 
 export function createToolpathView(canvas, { background = 0x0c0f14 } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
